@@ -1,5 +1,6 @@
 package io.floci.core.identity;
 
+import io.floci.core.config.LegacyKey;
 import io.floci.core.storage.WalDialect;
 
 import java.nio.file.Path;
@@ -49,4 +50,12 @@ public interface EmulatorIdentity {
      * {@link WalDialect#PUT_DELETE} for floci-gcp and floci-oci.
      */
     WalDialect walDialect();
+
+    /**
+     * The config keys the emulator still accepts in place of core's canonical ones, beside {@link LegacyKey#SHARED}.
+     * Each is read with a deprecation warning, once per key. None by default.
+     */
+    default List<LegacyKey> legacyKeys() {
+        return List.of();
+    }
 }

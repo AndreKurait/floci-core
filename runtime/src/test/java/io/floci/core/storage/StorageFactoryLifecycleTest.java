@@ -179,6 +179,56 @@ class StorageFactoryLifecycleTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"persistent", "hybrid", "wal"})
+    void resetKeepsTheTlsDirectoryWithoutBeingAsked(String mode) throws IOException {
+        StorageFactory first = newFactory(mode);
+        accountStore(first).put("persisted", "v1");
+        first.shutdownAll();
+        Path tls = Files.createDirectories(tempDir.resolve("tls"));
+        Files.writeString(tls.resolve("floci-server.metadata.json"), "keep-metadata");
+        Files.writeString(tls.resolve("floci-server.json"), "keep-json");
+
+        StorageFactory second = newFactory(mode);
+        try {
+            second.clearAll(Set.of());
+        } finally {
+            second.shutdownAll();
+        }
+
+        assertEquals("keep-metadata", Files.readString(tls.resolve("floci-server.metadata.json")));
+        assertEquals("keep-json", Files.readString(tls.resolve("floci-server.json")));
+        StorageFactory third = newFactory(mode);
+        try {
+            assertEquals(Optional.empty(), accountStore(third).get("persisted"));
+        } finally {
+            third.shutdownAll();
+        }
+    }
+
+    @Test
+    void aTlsLinkToTheDataDirectoryDoesNotShieldItFromTheReset() throws IOException {
+        StorageFactory first = newFactory("persistent");
+        accountStore(first).put("persisted", "v1");
+        first.shutdownAll();
+        Files.createSymbolicLink(tempDir.resolve("tls"), tempDir);
+
+        StorageFactory second = newFactory("persistent");
+        try {
+            second.clearAll(Set.of());
+        } finally {
+            second.shutdownAll();
+        }
+
+        assertTrue(Files.isSymbolicLink(tempDir.resolve("tls")));
+        StorageFactory third = newFactory("persistent");
+        try {
+            assertEquals(Optional.empty(), accountStore(third).get("persisted"));
+        } finally {
+            third.shutdownAll();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"persistent", "hybrid", "wal"})
     void resetBeforeFirstUseDoesNotRestorePersistedState(String mode) throws IOException {
         StorageFactory first = newFactory(mode);
         accountStore(first).put("persisted", "v1");

@@ -82,6 +82,12 @@ public class StorageFactory {
     /** Marks a path brought in through {@link #register}. */
     private static final Object REGISTERED = new Object();
 
+    /**
+     * The directory under the data directory where every emulator keeps its TLS certificate, key and certificate
+     * metadata ({@code Path.of(persistentPath, "tls")} in each). An emulator-wide reset always keeps it.
+     */
+    static final String TLS_DIRECTORY = "tls";
+
     private final StorageSettings settings;
     private final Path dataPath;
     private final StoreScoping scoping;
@@ -372,7 +378,8 @@ public class StorageFactory {
 
     /**
      * Clears live stores and deletes unopened JSON stores, WALs and their temporary and migrated files.
-     * Paths the emulator preserves, such as its TLS directory, stay intact. Matching symbolic links are unlinked
+     * The TLS directory ({@code tls} under the data directory) and the paths the emulator preserves stay intact, so
+     * a reset never deletes a generated certificate's metadata. Matching symbolic links are unlinked
      * without following their targets; links to directories stay, since a live store path may pass through one. Live
      * backends keep ownership of their files, so an open WAL writer is never unlinked. Kept paths are resolved before
      * anything is cleared, so a path that cannot be resolved fails the reset with every store unchanged.
@@ -386,6 +393,9 @@ public class StorageFactory {
         lockDataDirectory();
         Set<Path> protectedPaths = new HashSet<>();
         try {
+            // The entry itself, never its target: a tls link to the data directory must not shield the whole tree.
+            // The sweep does not follow links, so a tls link to elsewhere is kept as it is.
+            protectedPaths.add(dataDirectoryLock.root().resolve(TLS_DIRECTORY));
             for (Path path : preservedPaths) {
                 addProtectedPaths(path, protectedPaths);
             }

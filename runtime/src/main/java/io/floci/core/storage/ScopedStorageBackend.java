@@ -123,6 +123,11 @@ public class ScopedStorageBackend<V> implements StorageBackend<String, V> {
         deleteIn(currentScope(), key);
     }
 
+    @Override
+    public void deleteDurably(String key) {
+        deleteDurablyIn(currentScope(), key);
+    }
+
     /** Applies the batch in the current scope: both halves are prefixed and applied as one batch of the backend. */
     @Override
     public void apply(StorageBatch<String, V> batch) {
@@ -218,6 +223,20 @@ public class ScopedStorageBackend<V> implements StorageBackend<String, V> {
 
     public void deleteIn(String scope, String key) {
         delegate.delete(codec.prefix(scope) + key);
+    }
+
+    /**
+     * {@link StorageBackend#deleteDurably} in {@code scope}. An entry still stored under its key from before the
+     * emulator had scopes is removed too, since a later read would otherwise move it back into a scope.
+     */
+    public void deleteDurablyIn(String scope, String key) {
+        synchronized (this) {
+            if (codec.migratesOnRead(key) && delegate.get(key).isPresent()) {
+                // Saved with the scoped removal below: the backend writes pending removals ahead of it.
+                delegate.delete(key);
+            }
+            delegate.deleteDurably(codec.prefix(scope) + key);
+        }
     }
 
     /**
@@ -362,6 +381,11 @@ public class ScopedStorageBackend<V> implements StorageBackend<String, V> {
         @Override
         public void delete(String key) {
             deleteIn(scope, key);
+        }
+
+        @Override
+        public void deleteDurably(String key) {
+            deleteDurablyIn(scope, key);
         }
 
         @Override

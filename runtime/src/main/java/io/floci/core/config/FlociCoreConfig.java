@@ -38,4 +38,7 @@ public interface FlociCoreConfig {
 
     /** {@code init-hooks.*}. */
     CoreInitHooksConfig initHooks();
+
+    /** {@code jackson.*}. */
+    CoreJacksonConfig jackson();
 }

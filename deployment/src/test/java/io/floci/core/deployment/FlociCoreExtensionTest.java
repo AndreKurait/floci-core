@@ -1,14 +1,19 @@
 package io.floci.core.deployment;
 
 import io.floci.core.CoreVersion;
+import io.floci.core.identity.EmulatorIdentity;
+import io.floci.core.storage.WalDialect;
 import io.quarkus.test.QuarkusExtensionTest;
 import jakarta.inject.Inject;
+import org.jboss.shrinkwrap.api.asset.StringAsset;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.logging.LogRecord;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -17,6 +22,9 @@ class FlociCoreExtensionTest {
 
     @RegisterExtension
     static final QuarkusExtensionTest APP = new QuarkusExtensionTest()
+            .withApplicationRoot(jar -> jar.addClass(AppIdentity.class)
+                    .addAsResource(new StringAsset(AppIdentity.class.getName()),
+                            "META-INF/services/" + EmulatorIdentity.class.getName()))
             .setLogRecordPredicate(record -> record.getMessage() != null
                     && record.getMessage().contains("Installed features"))
             .assertLogRecords(FlociCoreExtensionTest::listsTheFeature);
@@ -24,10 +32,36 @@ class FlociCoreExtensionTest {
     @Inject
     CoreVersion coreVersion;
 
+    @Inject
+    EmulatorIdentity identity;
+
+    /** What an emulator declares once. */
+    public static final class AppIdentity implements EmulatorIdentity {
+        @Override
+        public String configPrefix() {
+            return "floci-app";
+        }
+
+        @Override
+        public Path defaultInitHookRoot() {
+            return Path.of("/etc/floci-app/init");
+        }
+
+        @Override
+        public WalDialect walDialect() {
+            return WalDialect.PUT_DELETE;
+        }
+    }
+
     @Test
     void coreVersionIsInjectable() {
         assertFalse(coreVersion.version().isBlank());
         assertFalse(coreVersion.version().contains("${"), coreVersion.version());
+    }
+
+    @Test
+    void theApplicationsIdentityIsInjectable() {
+        assertEquals("floci-app", identity.configPrefix());
     }
 
     private static void listsTheFeature(List<LogRecord> records) {

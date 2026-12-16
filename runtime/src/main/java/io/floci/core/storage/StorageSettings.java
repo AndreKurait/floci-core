@@ -1,5 +1,7 @@
 package io.floci.core.storage;
 
+import io.floci.core.identity.EmulatorIdentities;
+import io.floci.core.identity.EmulatorIdentity;
 import tools.jackson.core.type.TypeReference;
 
 import java.time.Duration;
@@ -59,9 +61,12 @@ public interface StorageSettings {
     /**
      * Not a config key: the {@link WalDialect} of the logs the emulator wrote before it used floci-core
      * ({@link WalDialect#AWS_CBOR} for floci-aws, {@link WalDialect#AZURE_BINARY} for floci-az,
-     * {@link WalDialect#PUT_DELETE} for floci-gcp and floci-oci).
+     * {@link WalDialect#PUT_DELETE} for floci-gcp and floci-oci). By default the emulator's
+     * {@link EmulatorIdentity#walDialect()}.
      */
-    WalDialect walDialect();
+    default WalDialect walDialect() {
+        return EmulatorIdentities.current().walDialect();
+    }
 
     /**
      * Not a config key: the stored map's type of every store {@link StorageFactory#create(String)} opens, for an
@@ -75,7 +80,10 @@ public interface StorageSettings {
     /**
      * Not a config key: the emulator's config prefix ({@code floci}, {@code floci-az}, {@code floci-gcp},
      * {@code floci-oci}). It names the data directory's lock file, {@code .<prefix>.lock}, and the
-     * {@code storage.persistent-path} environment variable in the lock's error messages.
+     * {@code storage.persistent-path} environment variable in the lock's error messages. By default the emulator's
+     * {@link EmulatorIdentity#configPrefix()}.
      */
-    String configPrefix();
+    default String configPrefix() {
+        return EmulatorIdentities.current().configPrefix();
+    }
 }

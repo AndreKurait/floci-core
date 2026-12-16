@@ -1,6 +1,7 @@
 package io.floci.core.deployment;
 
 import io.floci.core.CoreVersion;
+import io.floci.core.config.FlociCoreConfig;
 import io.floci.core.identity.EmulatorIdentity;
 import io.floci.core.storage.WalDialect;
 import io.quarkus.test.QuarkusExtensionTest;
@@ -22,7 +23,7 @@ class FlociCoreExtensionTest {
 
     @RegisterExtension
     static final QuarkusExtensionTest APP = new QuarkusExtensionTest()
-            .withApplicationRoot(jar -> jar.addClass(AppIdentity.class)
+            .withApplicationRoot(jar -> jar.addClasses(AppIdentity.class, AppConfig.class)
                     .addAsResource(new StringAsset(AppIdentity.class.getName()),
                             "META-INF/services/" + EmulatorIdentity.class.getName()))
             .setLogRecordPredicate(record -> record.getMessage() != null
@@ -59,9 +60,18 @@ class FlociCoreExtensionTest {
         assertFalse(coreVersion.version().contains("${"), coreVersion.version());
     }
 
+    @Inject
+    FlociCoreConfig config;
+
     @Test
     void theApplicationsIdentityIsInjectable() {
         assertEquals("floci-app", identity.configPrefix());
+    }
+
+    @Test
+    void theApplicationsRootConfigIsCoresConfig() {
+        assertEquals(4500, config.port());
+        assertEquals("memory", config.storage().mode());
     }
 
     private static void listsTheFeature(List<LogRecord> records) {

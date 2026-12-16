@@ -16,7 +16,7 @@ class DuplicateEmulatorIdentityTest {
 
     @RegisterExtension
     static final QuarkusExtensionTest APP = new QuarkusExtensionTest()
-            .withApplicationRoot(jar -> jar.addClasses(FlociCoreExtensionTest.AppIdentity.class, OtherIdentity.class)
+            .withApplicationRoot(jar -> jar.addClasses(FlociCoreExtensionTest.AppIdentity.class, OtherIdentity.class, AppConfig.class)
                     .addAsResource(new StringAsset(FlociCoreExtensionTest.AppIdentity.class.getName() + "\n"
                                     + OtherIdentity.class.getName() + "\n"),
                             "META-INF/services/" + EmulatorIdentity.class.getName()))

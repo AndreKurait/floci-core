@@ -52,7 +52,7 @@ Not covered: cloud identity and region settings (`default-region`, `default-acco
 
 <!-- BEGIN GENERATED: python3 -I generate.py -->
 
-Keys per emulator on `origin/main`: aws 839, az 259, gcp 127, oci 137. Rows: 27 decided, 26 same key, 19 aws only, 7 stays per emulator, 2 core constant, 1 legacy alias.
+Keys per emulator on `origin/main`: aws 839, az 259, gcp 128, oci 137. Rows: 27 decided, 26 same key, 19 aws only, 7 stays per emulator, 2 core constant, 1 legacy alias.
 
 ### Base and edge
 

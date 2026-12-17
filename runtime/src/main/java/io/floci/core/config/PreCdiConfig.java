@@ -18,12 +18,14 @@ import java.util.function.UnaryOperator;
 public final class PreCdiConfig {
 
     private final String prefix;
+    private final String envPrefix;
     private final LegacyKeys keys;
     private final UnaryOperator<String> properties;
     private final UnaryOperator<String> environment;
 
     PreCdiConfig(EmulatorIdentity identity, UnaryOperator<String> properties, UnaryOperator<String> environment) {
         this.prefix = identity.configPrefix() + ".";
+        this.envPrefix = identity.envPrefix();
         this.keys = LegacyKeys.of(identity);
         this.properties = properties;
         this.environment = environment;
@@ -69,7 +71,7 @@ public final class PreCdiConfig {
     }
 
     private UnaryOperator<String> environmentSource() {
-        return name -> environment.apply(environmentName(name));
+        return name -> environment.apply(envPrefix + environmentName(name.substring(prefix.length())));
     }
 
     /** A blank value counts as unset, as the configuration sources that read this way always treated it. */

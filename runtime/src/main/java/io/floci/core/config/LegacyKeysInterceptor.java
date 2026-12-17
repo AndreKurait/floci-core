@@ -46,6 +46,7 @@ public class LegacyKeysInterceptor implements ConfigSourceInterceptor {
     public ConfigValue getValue(ConfigSourceInterceptorContext context, String name) {
         ConfigValue value = context.proceed(name);
         String profile = profileOf(name);
+        LegacyKeys.Match selected = null;
         for (LegacyKeys.Match match : keys.legacyFor(name.substring(profile.length()))) {
             String legacyName = profile + match.legacyName();
             ConfigValue legacy = context.proceed(legacyName);
@@ -54,12 +55,16 @@ public class LegacyKeysInterceptor implements ConfigSourceInterceptor {
             }
             if (value == null || value.getValue() == null
                     || legacy.getConfigSourceOrdinal() > value.getConfigSourceOrdinal()) {
-                LegacyKeys.warnOnce(match);
-                return legacy.withName(name).withValue(convert(context, match, legacyName, legacy.getValue()));
+                value = legacy;
+                selected = match;
             }
+        }
+        if (selected == null) {
             return value;
         }
-        return value;
+        LegacyKeys.warnOnce(selected);
+        return value.withName(name).withValue(convert(context, selected, profile + selected.legacyName(),
+                value.getValue()));
     }
 
     @Override

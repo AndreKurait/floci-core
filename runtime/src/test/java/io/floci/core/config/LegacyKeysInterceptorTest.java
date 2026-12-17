@@ -93,6 +93,50 @@ class LegacyKeysInterceptorTest {
     }
 
     @Test
+    void aLaterAliasAtAHigherOrdinalWinsWithoutACanonicalValue() {
+        SmallRyeConfig config = competingAliases(Map.of(), 250, 400);
+
+        assertEquals("second", config.getValue("floci-x.docker.host-override", String.class));
+        assertTrue(LegacyKeys.warned("floci-x.services.lambda.docker-host-override"));
+        assertFalse(LegacyKeys.warned("floci-x.services.functions.docker-host-override"));
+    }
+
+    @Test
+    void aLaterAliasBeatsACanonicalValueFromAnIntermediateSource() {
+        SmallRyeConfig config = competingAliases(Map.of("floci-x.docker.host-override", "canonical"), 250, 400);
+
+        assertEquals("second", config.getValue("floci-x.docker.host-override", String.class));
+    }
+
+    @Test
+    void aCanonicalValueWinsATieWithTheHighestOrdinalAlias() {
+        SmallRyeConfig config = competingAliases(Map.of("floci-x.docker.host-override", "canonical"), 400, 400);
+
+        assertEquals("canonical", config.getValue("floci-x.docker.host-override", String.class));
+        assertFalse(LegacyKeys.warned("floci-x.services.functions.docker-host-override"));
+        assertFalse(LegacyKeys.warned("floci-x.services.lambda.docker-host-override"));
+    }
+
+    @Test
+    void equallyRankedAliasesKeepTheirDeclarationOrder() {
+        SmallRyeConfig config = competingAliases(Map.of(), 250, 100);
+
+        assertEquals("first", config.getValue("floci-x.docker.host-override", String.class));
+    }
+
+    private static SmallRyeConfig competingAliases(Map<String, String> canonical, int canonicalOrdinal,
+                                                   int secondOrdinal) {
+        return new SmallRyeConfigBuilder()
+                .withInterceptors(new LegacyKeysInterceptor(LegacyKeys.of(IDENTITY)))
+                .withSources(new PropertiesConfigSource(Map.of("floci-x.services.functions.docker-host-override",
+                                "first"), "first", 100),
+                        new PropertiesConfigSource(canonical, "canonical", canonicalOrdinal),
+                        new PropertiesConfigSource(Map.of("floci-x.services.lambda.docker-host-override", "second"),
+                                "second", secondOrdinal))
+                .build();
+    }
+
+    @Test
     void secondsAndMillisecondsBecomeDurations() {
         SmallRyeConfig config = config(Map.of(
                 "floci-x.docker.api-timeout-seconds", "300",

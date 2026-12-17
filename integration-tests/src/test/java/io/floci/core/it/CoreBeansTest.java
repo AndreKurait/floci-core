@@ -5,6 +5,7 @@ import io.floci.core.docker.ContainerDetector;
 import io.floci.core.docker.DockerHostResolver;
 import io.floci.core.lifecycle.InitLifecycleState;
 import io.floci.core.lifecycle.InitializationHook;
+import io.floci.core.storage.PersistentPathValidator;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import java.io.File;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
@@ -31,12 +33,17 @@ class CoreBeansTest {
     @Inject
     DockerHostResolver dockerHostResolver;
 
+    @Inject
+    PersistentPathValidator persistentPathValidator;
+
     @Test
     void theSharedBeansAreThere() {
         containerDetector.isRunningInContainer();
         assertFalse(initLifecycleState.isBootCompleted());
         // No Docker client in this application: the address is worked out without one.
         assertFalse(dockerHostResolver.resolve().isBlank());
+        // The default stored services report the global mode, memory here: nothing is written.
+        assertDoesNotThrow(persistentPathValidator::validateAtBoot);
         assertEquals(List.of(new File("/etc/floci-it/init/boot.d")),
                 InitializationHook.BOOT.getPrimaryPaths(InitializationHook.root(config.initHooks())));
     }

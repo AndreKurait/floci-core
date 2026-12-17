@@ -3,9 +3,11 @@ package io.floci.core.deployment;
 import io.floci.core.CoreVersion;
 import io.floci.core.config.FlociCoreConfig;
 import io.floci.core.config.FlociCoreConfigRecorder;
+import io.floci.core.docker.ContainerDetector;
 import io.floci.core.identity.EmulatorIdentity;
 import io.floci.core.identity.EmulatorIdentityProducer;
 import io.floci.core.json.QuarkusJacksonCustomizers;
+import io.floci.core.lifecycle.InitLifecycleState;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
 import io.quarkus.arc.deployment.SyntheticBeanBuildItem;
 import io.quarkus.deployment.annotations.BuildProducer;
@@ -42,7 +44,8 @@ class FlociCoreProcessor {
     @BuildStep
     AdditionalBeanBuildItem beans(EmulatorIdentityBuildItem identity) {
         return AdditionalBeanBuildItem.builder()
-                .addBeanClasses(CoreVersion.class, EmulatorIdentityProducer.class,
+                .addBeanClasses(CoreVersion.class, EmulatorIdentityProducer.class, ContainerDetector.class,
+                        InitLifecycleState.class,
                         QuarkusJacksonCustomizers.FactoryCustomizer.class,
                         QuarkusJacksonCustomizers.MapperCustomizer.class)
                 .setUnremovable()

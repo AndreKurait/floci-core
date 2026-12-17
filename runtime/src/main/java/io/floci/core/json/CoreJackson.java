@@ -20,7 +20,10 @@ import tools.jackson.dataformat.cbor.CBORMapper;
  */
 public final class CoreJackson {
 
-    /** {@code jackson.max-string-length} when unset: 100 MB, as floci-aws, floci-gcp and floci-oci use. */
+    /**
+     * {@code jackson.max-string-length} when unset: 100 MB for large-payload request mappers.
+     * AWS keeps its own ordinary mapper builders with a 20 MB limit.
+     */
     public static final int DEFAULT_MAX_STRING_LENGTH = 100_000_000;
 
     /**

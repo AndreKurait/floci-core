@@ -52,7 +52,7 @@ Not covered: cloud identity and region settings (`default-region`, `default-acco
 
 <!-- BEGIN GENERATED: python3 -I generate.py -->
 
-Keys per emulator on `origin/main`: aws 816, az 251, gcp 123, oci 136. Rows: 27 decided, 26 same key, 19 aws only, 5 stays per emulator, 2 core constant, 1 legacy alias.
+Keys per emulator on `origin/main`: aws 839, az 259, gcp 128, oci 137. Rows: 27 decided, 26 same key, 19 aws only, 7 stays per emulator, 2 core constant, 1 legacy alias.
 
 ### Base and edge
 
@@ -80,6 +80,8 @@ Keys per emulator on `origin/main`: aws 816, az 251, gcp 123, oci 136. Rows: 27 
 | `docker.host-override`<br>*decided* | `docker.host-override` = none | `services.functions.docker-host-override` = none | hard-coded: no override; `host.docker.internal` or `172.17.0.1` chosen in code (DockerHostResolver.java:19) | `docker.host-override` = none | OCI's location is canonical, and aws has it since #10025. aws still reads its old key, `services.lambda.docker-host-override` (used for every sidecar, not only Lambda), as a deprecated alias in `EmulatorConfig.effectiveDockerHostOverride()`. gcp gains the key with core. |
 | `services.lambda.docker-host-override`<br>*legacy alias* | `services.lambda.docker-host-override` = none |  |  |  | aws's old key for `docker.host-override`, still read with a one-time deprecation warning. |
 | `docker.endpoint-mode`<br>*decided* |  | `docker.endpoint-mode` = `auto` |  | `docker.endpoint-mode` = `auto` | New for aws and gcp. Enum `DockerEndpointMode` (`auto`, `published`) in both az and oci. |
+| `docker.published-port-bind-address`<br>*stays per emulator* | `docker.published-port-bind-address` = none |  |  |  | aws's published-port address policy, consumed by its own port publication helpers. It stays in the emulator until another emulator needs the same contract. |
+| `docker.publish-loopback`<br>*stays per emulator* |  | `docker.publish-loopback` = `false` |  |  | az's opt-in loopback publication policy. It remains an emulator setting, not an alias for aws's address-valued publication policy. |
 | `docker.log-max-size`<br>*same key* | `docker.log-max-size` = `10m` | `docker.log-max-size` = `10m` | `docker.log-max-size` = `10m` | `docker.log-max-size` = `10m` |  |
 | `docker.log-max-file`<br>*same key* | `docker.log-max-file` = `3` | `docker.log-max-file` = `3` | `docker.log-max-file` = `3` | `docker.log-max-file` = `3` | A String holding a number, in all four. |
 | `docker.docker-config-path`<br>*same key* | `docker.docker-config-path` = none | `docker.docker-config-path` = none | `docker.docker-config-path` = none | `docker.docker-config-path` = none |  |

@@ -860,6 +860,13 @@ SECTIONS = [
          "aws's old key for `docker.host-override`, still read with a one-time deprecation warning."),
         ("docker.endpoint-mode", DECIDED, {"az": K("docker.endpoint-mode"), "oci": K("docker.endpoint-mode")},
          "New for aws and gcp. Enum `DockerEndpointMode` (`auto`, `published`) in both az and oci."),
+        ("docker.published-port-bind-address", STAYS,
+         {"aws": K("docker.published-port-bind-address")},
+         "aws's published-port address policy, consumed by its own port publication helpers. "
+         "It stays in the emulator until another emulator needs the same contract."),
+        ("docker.publish-loopback", STAYS, {"az": K("docker.publish-loopback")},
+         "az's opt-in loopback publication policy. It remains an emulator setting, not an alias "
+         "for aws's address-valued publication policy."),
         ("docker.log-max-size", SAME, {e: K("docker.log-max-size") for e in EMU_ORDER}, ""),
         ("docker.log-max-file", SAME, {e: K("docker.log-max-file") for e in EMU_ORDER},
          "A String holding a number, in all four."),

@@ -9,6 +9,7 @@ import io.quarkus.deployment.annotations.BuildStep;
 import io.quarkus.deployment.builditem.FeatureBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.ServiceProviderBuildItem;
 
+import java.lang.reflect.Modifier;
 import java.util.List;
 
 /** Build steps of the floci-core extension. */
@@ -49,7 +50,26 @@ class FlociCoreProcessor {
                     + EmulatorIdentity.class.getName() + " in META-INF/services/" + EmulatorIdentity.class.getName()
                     + "; found " + (implementations.isEmpty() ? "none" : implementations));
         }
+        validateIdentityProvider(implementations.getFirst(), Thread.currentThread().getContextClassLoader());
         providers.produce(found);
         return new EmulatorIdentityBuildItem(implementations.getFirst());
+    }
+
+    /** Check the provider's shape without running application initialization or its constructor during augmentation. */
+    static void validateIdentityProvider(String name, ClassLoader loader) {
+        ClassLoader application = loader == null ? FlociCoreProcessor.class.getClassLoader() : loader;
+        try {
+            Class<?> identity = Class.forName(EmulatorIdentity.class.getName(), false, application);
+            Class<?> provider = Class.forName(name, false, application);
+            if (!identity.isAssignableFrom(provider) || !Modifier.isPublic(provider.getModifiers())
+                    || Modifier.isAbstract(provider.getModifiers())) {
+                throw new IllegalStateException("Invalid " + EmulatorIdentity.class.getSimpleName() + " provider "
+                        + name + ": expected a public, concrete implementation");
+            }
+            provider.getConstructor();
+        } catch (ClassNotFoundException | NoSuchMethodException | LinkageError invalid) {
+            throw new IllegalStateException("Invalid " + EmulatorIdentity.class.getSimpleName() + " provider "
+                    + name + ": expected a loadable implementation with a public no-argument constructor", invalid);
+        }
     }
 }

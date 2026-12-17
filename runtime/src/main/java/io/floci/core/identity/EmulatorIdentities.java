@@ -1,5 +1,6 @@
 package io.floci.core.identity;
 
+import java.io.Serial;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -44,11 +45,11 @@ public final class EmulatorIdentities {
     private static EmulatorIdentity loadFirstVisible() {
         ClassLoader own = EmulatorIdentities.class.getClassLoader();
         ClassLoader context = Thread.currentThread().getContextClassLoader();
-        IllegalStateException failure = null;
+        NoVisibleIdentityException failure = null;
         for (ClassLoader loader : context == null || context == own ? List.of(own) : List.of(own, context)) {
             try {
                 return load(loader);
-            } catch (IllegalStateException notThere) {
+            } catch (NoVisibleIdentityException notThere) {
                 if (failure == null) {
                     failure = notThere;
                 }
@@ -69,23 +70,66 @@ public final class EmulatorIdentities {
             try {
                 found.add(providers.next());
             } catch (ServiceConfigurationError error) {
-                if (error.getCause() != null) {
-                    // The provider was found but could not be created: report it, not "no identity".
+                if (!isForeignIdentity(error, loader)) {
                     throw error;
                 }
-                // Listed, but built against another copy of EmulatorIdentity: not this loader's application.
+                // Quarkus can expose a provider implementing another class loader's copy of the SPI.
             }
         }
+        if (found.isEmpty()) {
+            throw new NoVisibleIdentityException();
+        }
         if (found.size() != 1) {
-            throw new IllegalStateException(found.isEmpty()
-                    ? "No " + EmulatorIdentity.class.getSimpleName() + " found: an emulator built on floci-core "
-                            + "implements it once and lists the class in " + SERVICE_FILE
-                    : "Expected one " + EmulatorIdentity.class.getSimpleName() + " but found " + found.size() + " ("
-                            + found.stream().map(identity -> identity.getClass().getName())
-                                    .collect(Collectors.joining(", "))
-                            + ") in " + SERVICE_FILE);
+            throw new IllegalStateException("Expected one " + EmulatorIdentity.class.getSimpleName() + " but found "
+                    + found.size() + " (" + found.stream().map(identity -> identity.getClass().getName())
+                            .collect(Collectors.joining(", "))
+                    + ") in " + SERVICE_FILE);
         }
         return found.getFirst();
+    }
+
+    private static boolean isForeignIdentity(ServiceConfigurationError error, ClassLoader loader) {
+        // ServiceLoader exposes the rejected provider only in its diagnostic. Fail closed for every other error,
+        // and verify the class hierarchy rather than trusting the diagnostic to mean a class loader mismatch.
+        String prefix = EmulatorIdentity.class.getName() + ": ";
+        String suffix = " not a subtype";
+        String message = error.getMessage();
+        if (error.getCause() != null || message == null || !message.startsWith(prefix) || !message.endsWith(suffix)) {
+            return false;
+        }
+        String provider = message.substring(prefix.length(), message.length() - suffix.length());
+        try {
+            Class<?> type = Class.forName(provider, false, loader);
+            return !EmulatorIdentity.class.isAssignableFrom(type) && hasForeignIdentity(type);
+        } catch (ClassNotFoundException | LinkageError missing) {
+            return false;
+        }
+    }
+
+    private static boolean hasForeignIdentity(Class<?> type) {
+        if (type == null) {
+            return false;
+        }
+        if (type.getName().equals(EmulatorIdentity.class.getName())) {
+            return type != EmulatorIdentity.class;
+        }
+        for (Class<?> implemented : type.getInterfaces()) {
+            if (hasForeignIdentity(implemented)) {
+                return true;
+            }
+        }
+        return hasForeignIdentity(type.getSuperclass());
+    }
+
+    /** Only absence allows a second class loader to be tried; invalid or ambiguous listings must stop startup. */
+    private static final class NoVisibleIdentityException extends IllegalStateException {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        private NoVisibleIdentityException() {
+            super("No " + EmulatorIdentity.class.getSimpleName() + " found: an emulator built on floci-core "
+                    + "implements it once and lists the class in " + SERVICE_FILE);
+        }
     }
 
     /** Forgets the loaded identity: at shutdown, and in tests that switch between applications in one JVM. */

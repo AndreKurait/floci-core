@@ -57,8 +57,9 @@ emulator uses today; it is generated from the four emulators' `@ConfigMapping` i
 
 The dependency is one part of the integration. Each emulator also declares:
 
-- Exactly one public implementation of
-  [`EmulatorIdentity`](runtime/src/main/java/io/floci/core/identity/EmulatorIdentity.java), listed in
+- Exactly one public, concrete implementation of
+  [`EmulatorIdentity`](runtime/src/main/java/io/floci/core/identity/EmulatorIdentity.java), with a public no-argument
+  constructor, listed in
   `META-INF/services/io.floci.core.identity.EmulatorIdentity`. It supplies the emulator's prefixes, init-hook roots,
   legacy configuration aliases and WAL dialect, and can be found before CDI starts.
 - Exactly one root `@ConfigMapping` extending

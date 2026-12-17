@@ -194,4 +194,3 @@ class ContainerDetectorTest {
         assertTrue(d.isRunningInContainer());
     }
 }
-

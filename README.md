@@ -9,8 +9,8 @@ Each emulator grew its own copy of the same storage, Docker, DNS, TLS and lifecy
 a fix there reaches every cloud through a version bump. Wire protocols, auth, error mapping and each cloud's catalogs
 stay in the emulators.
 
-> **Status: bootstrap.** The extension skeleton, BOM and build rules are in place; the shared classes move in from the
-> emulators one area at a time, starting with storage. Nothing is published yet.
+> **Status: early development.** Shared storage, identity, configuration, JSON setup and selected lifecycle and
+> container helpers are in place. Remaining infrastructure moves from the emulators one area at a time.
 
 ## Modules
 
@@ -26,7 +26,8 @@ stay in the emulators.
 
 ## Config keys
 
-Core reads one canonical name per setting and is to accept each emulator's current keys through an interceptor.
+Core reads one canonical name per setting and accepts each emulator's legacy names through an interceptor, using
+shared aliases and the rows its identity supplies.
 [`contract/config-keys/config-keys.md`](contract/config-keys/config-keys.md) maps every core key to the key each
 emulator uses today; it is generated from the four emulators' `@ConfigMapping` interfaces, and
 [its README](contract/config-keys/README.md) explains how to regenerate and check it.
@@ -54,6 +55,19 @@ emulator uses today; it is generated from the four emulators' `@ConfigMapping` i
 </dependencies>
 ```
 
+The dependency is one part of the integration. Each emulator also declares:
+
+- Exactly one public implementation of
+  [`EmulatorIdentity`](runtime/src/main/java/io/floci/core/identity/EmulatorIdentity.java), listed in
+  `META-INF/services/io.floci.core.identity.EmulatorIdentity`. It supplies the emulator's prefixes, init-hook roots,
+  legacy configuration aliases and WAL dialect, and can be found before CDI starts.
+- Exactly one root `@ConfigMapping` extending
+  [`FlociCoreConfig`](runtime/src/main/java/io/floci/core/config/FlociCoreConfig.java). Keep the emulator's prefix,
+  additional groups and differing defaults in that mapping. The extension exposes it as the shared injectable type.
+
+The build fails when either declaration is missing or ambiguous. Cloud protocols and service-specific settings stay in
+the emulator. Configuration aliases preserve old names; request/response JSON setup is separate from storage mappers.
+
 Emulators pin an exact floci-core version and bump it like any other dependency, once their own tests pass with it.
 
 ## Versioning
@@ -68,7 +82,7 @@ Java 25 and Docker:
 
 ```sh
 ./mvnw verify                          # build and run every test
-./mvnw checkstyle:check                # style rules
+./mvnw -N checkstyle:check             # root style rules
 ./mvnw verify -Pnative -pl integration-tests -am   # native image test (needs GraalVM or a container build)
 ```
 

@@ -23,8 +23,10 @@ import java.util.Set;
  * {@link #iterateNames(ConfigSourceInterceptorContext)} renames each legacy key to its canonical name, so config
  * mappings never see the legacy key as unknown.
  *
- * <p>Registered in {@code META-INF/services/io.smallrye.config.ConfigSourceInterceptor}. The priority places it inside
- * the expression interceptor, so an expression naming the canonical key also sees a legacy value.
+ * <p>Installed by {@link LegacyKeysConfigBuilder} during Quarkus application configuration, after the identity provider
+ * is compiled. A plain SmallRye config builder can install this interceptor with {@code withInterceptors}.
+ * The priority places it inside the expression interceptor, so an expression naming the canonical key also sees a
+ * legacy value.
  */
 @Priority(Priorities.LIBRARY + 200 - 5)
 public class LegacyKeysInterceptor implements ConfigSourceInterceptor {

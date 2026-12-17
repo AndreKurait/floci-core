@@ -3,6 +3,7 @@ package io.floci.core.deployment;
 import io.floci.core.CoreVersion;
 import io.floci.core.config.FlociCoreConfig;
 import io.floci.core.config.FlociCoreConfigRecorder;
+import io.floci.core.config.LegacyKeysConfigBuilder;
 import io.floci.core.docker.ContainerDetector;
 import io.floci.core.docker.CurrentContainerNetworkResolver;
 import io.floci.core.docker.DefaultDockerClients;
@@ -23,6 +24,8 @@ import io.quarkus.deployment.annotations.ExecutionTime;
 import io.quarkus.deployment.annotations.Record;
 import io.quarkus.deployment.builditem.CombinedIndexBuildItem;
 import io.quarkus.deployment.builditem.FeatureBuildItem;
+import io.quarkus.deployment.builditem.RunTimeConfigBuilderBuildItem;
+import io.quarkus.deployment.builditem.StaticInitConfigBuilderBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.ReflectiveClassBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.ServiceProviderBuildItem;
 import io.smallrye.config.ConfigMapping;
@@ -43,6 +46,15 @@ class FlociCoreProcessor {
     @BuildStep
     FeatureBuildItem feature() {
         return new FeatureBuildItem(FEATURE);
+    }
+
+    /** Maven code generation runs before provider classes exist, so discovery belongs to application configuration. */
+    @BuildStep
+    void legacyKeys(EmulatorIdentityBuildItem identity,
+                    BuildProducer<StaticInitConfigBuilderBuildItem> staticConfig,
+                    BuildProducer<RunTimeConfigBuilderBuildItem> runtimeConfig) {
+        staticConfig.produce(new StaticInitConfigBuilderBuildItem(LegacyKeysConfigBuilder.class));
+        runtimeConfig.produce(new RunTimeConfigBuilderBuildItem(LegacyKeysConfigBuilder.class));
     }
 
     /**

@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockedStatic;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -20,7 +21,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 class PersistentPathValidatorTest {
@@ -80,6 +84,55 @@ class PersistentPathValidatorTest {
     }
 
     @Test
+    void aDeclaredStorePathThatIsAFileFailsNamingThatPath() throws IOException {
+        Path root = Files.createDirectories(tempDir.resolve("data"));
+        Path store = root.resolve("objects");
+        Files.writeString(store, "not a directory");
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> validator(root, new StoredServices.StoredService("objects", "wal", List.of("objects")))
+                        .validateAtBoot());
+
+        assertTrue(failure.getMessage().contains(store.toString()), failure.getMessage());
+        assertTrue(failure.getMessage().contains("objects=wal"), failure.getMessage());
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void anAbsentStorePathUnderAnUnwritableParentFails() throws IOException {
+        Assumptions.assumeFalse("root".equals(System.getProperty("user.name")), "root ignores write permissions");
+        Path root = Files.createDirectories(tempDir.resolve("data"));
+        Path parent = Files.createDirectories(root.resolve("objects"));
+        Path store = parent.resolve("new");
+        assertTrue(parent.toFile().setWritable(false));
+        try {
+            IllegalStateException failure = assertThrows(IllegalStateException.class,
+                    () -> validator(root, new StoredServices.StoredService("objects", "wal", List.of("objects/new")))
+                            .validateAtBoot());
+            assertTrue(failure.getMessage().contains(store.toString()), failure.getMessage());
+        } finally {
+            assertTrue(parent.toFile().setWritable(true));
+        }
+    }
+
+    @Test
+    void aFailedDataWriteFailsTheProbeAndRemovesTheTemporaryFile() throws IOException {
+        Path probe = Files.createTempFile(tempDir, ".floci-write-probe", null);
+        try (MockedStatic<Files> files = mockStatic(Files.class)) {
+            files.when(() -> Files.createDirectories(tempDir)).thenReturn(tempDir);
+            files.when(() -> Files.createTempFile(tempDir, ".floci-write-probe", null)).thenReturn(probe);
+            files.when(() -> Files.write(eq(probe), any(byte[].class)))
+                    .thenThrow(new IOException("No space left on device"));
+            files.when(() -> Files.deleteIfExists(probe)).thenCallRealMethod();
+
+            IOException failure = assertThrows(IOException.class, () -> PersistentPathValidator.probeWritable(tempDir));
+
+            assertTrue(failure.getMessage().contains("No space left"));
+        }
+        assertFalse(Files.exists(probe), "a failed write must still remove its temporary probe");
+    }
+
+    @Test
     @DisabledOnOs(OS.WINDOWS)
     void anExistingDirectoryAStoreNamesIsCheckedToo() throws IOException {
         Assumptions.assumeFalse("root".equals(System.getProperty("user.name")), "root ignores write permissions");
@@ -89,8 +142,9 @@ class PersistentPathValidatorTest {
         try {
             assertDoesNotThrow(() -> validator(root, new StoredServices.StoredService("s3", "memory", List.of("s3")),
                     new StoredServices.StoredService("sqs", "wal")).validateAtBoot());
-            assertThrows(IllegalStateException.class,
+            IllegalStateException failure = assertThrows(IllegalStateException.class,
                     () -> validator(root, new StoredServices.StoredService("s3", "wal", List.of("s3"))).validateAtBoot());
+            assertTrue(failure.getMessage().contains(objects.toString()), failure.getMessage());
         } finally {
             assertTrue(objects.toFile().setWritable(true));
         }

@@ -33,7 +33,7 @@ public class PersistentPathValidator {
 
     /**
      * Logs where state goes, and when any store writes to disk, writes and deletes a probe file in the persistent path
-     * and in each existing directory those stores name.
+     * and in each directory those stores name, creating missing directories.
      *
      * @throws IllegalStateException when a directory cannot be written, naming it, the stores that need it and the
      *                               environment variable that moves it
@@ -49,19 +49,20 @@ public class PersistentPathValidator {
         Path root = Path.of(config.storage().persistentPath());
         LOG.infov("Storage mode: persistent (state for {0} is written to {1})", describe(persistent),
                 root.toAbsolutePath());
-        try {
-            probeWritable(root);
-            for (StoredServices.StoredService service : persistent) {
-                for (String directory : service.directories()) {
-                    Path path = root.resolve(directory);
-                    if (Files.isDirectory(path)) {
-                        probeWritable(path);
-                    }
-                }
+        validateWritable(root, persistent);
+        for (StoredServices.StoredService service : persistent) {
+            for (String directory : service.directories()) {
+                validateWritable(root.resolve(directory), List.of(service));
             }
+        }
+    }
+
+    private void validateWritable(Path directory, List<StoredServices.StoredService> persistent) {
+        try {
+            probeWritable(directory);
         } catch (IOException | SecurityException e) {
             throw new IllegalStateException(
-                    "Persistent storage path '" + root.toAbsolutePath()
+                    "Persistent storage path '" + directory.toAbsolutePath()
                             + "' is not writable, but non-memory storage is enabled (" + describe(persistent)
                             + "). Fix the volume mount permissions (it may be read-only or root-owned),"
                             + " or point " + identity.envPrefix() + "STORAGE_PERSISTENT_PATH at a writable directory.",
@@ -82,11 +83,14 @@ public class PersistentPathValidator {
         Files.createDirectories(dir);
         Path probe = Files.createTempFile(dir, ".floci-write-probe", null);
         try {
-            Files.deleteIfExists(probe);
-        } catch (IOException e) {
-            // The write itself succeeded, so the path is writable; a failed cleanup must not abort boot as a false
-            // "not writable".
-            probe.toFile().deleteOnExit();
+            Files.write(probe, new byte[] {0});
+        } finally {
+            try {
+                Files.deleteIfExists(probe);
+            } catch (IOException e) {
+                // Cleanup must not mask a failed write or report a successful write as unwritable.
+                probe.toFile().deleteOnExit();
+            }
         }
     }
 }

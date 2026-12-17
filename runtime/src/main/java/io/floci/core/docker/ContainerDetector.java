@@ -18,11 +18,13 @@ import java.util.Locale;
  * <ol>
  *   <li>Presence of the {@code /.dockerenv} marker file (Docker / Moby / Docker Desktop)</li>
  *   <li>Presence of {@code /run/.containerenv} (Podman)</li>
- *   <li>The {@code container} environment variable set by some runtimes (e.g. Podman sets it to {@code "podman"})</li>
+ *   <li>Runtime environment markers: non-blank {@code container} or {@code CONTAINER}, or
+ *       {@code DOTNET_RUNNING_IN_CONTAINER=true}, on every supported OS</li>
  *   <li>{@code /proc/1/cgroup} containing {@code docker}, {@code kubepods}, or {@code libpod} (cgroup v1)</li>
  *   <li>{@code /proc/self/mountinfo} root mount containing {@code /docker/} or {@code /libpod-} overlay paths (cgroup v2 / Podman)</li>
- *   <li>On Windows: the {@code CONTAINER} or {@code DOTNET_RUNNING_IN_CONTAINER} environment variable</li>
  * </ol>
+ * These environment markers are trusted container signals, including when filesystem markers are unavailable.
+ * Setting one in a host shell can therefore cause a false positive; reserve them for container runtimes.
  */
 @ApplicationScoped
 public class ContainerDetector {

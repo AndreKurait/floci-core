@@ -45,6 +45,11 @@
                 </exclusion>
             </exclusions>
         </dependency>
+        <!-- Serves CoreCheckResource, which the native integration test reads. -->
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-rest</artifactId>
+        </dependency>
         <dependency>
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-junit</artifactId>

@@ -1,13 +1,24 @@
 package io.floci.core.deployment;
 
 import io.floci.core.CoreVersion;
+import io.floci.core.config.FlociCoreConfig;
+import io.floci.core.config.FlociCoreConfigRecorder;
 import io.floci.core.identity.EmulatorIdentity;
 import io.floci.core.identity.EmulatorIdentityProducer;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
+import io.quarkus.arc.deployment.SyntheticBeanBuildItem;
 import io.quarkus.deployment.annotations.BuildProducer;
 import io.quarkus.deployment.annotations.BuildStep;
+import io.quarkus.deployment.annotations.ExecutionTime;
+import io.quarkus.deployment.annotations.Record;
+import io.quarkus.deployment.builditem.CombinedIndexBuildItem;
 import io.quarkus.deployment.builditem.FeatureBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.ServiceProviderBuildItem;
+import io.smallrye.config.ConfigMapping;
+import jakarta.inject.Singleton;
+import org.jboss.jandex.ClassInfo;
+import org.jboss.jandex.ClassType;
+import org.jboss.jandex.DotName;
 
 import java.lang.reflect.Modifier;
 import java.util.List;
@@ -71,5 +82,35 @@ class FlociCoreProcessor {
             throw new IllegalStateException("Invalid " + EmulatorIdentity.class.getSimpleName() + " provider "
                     + name + ": expected a loadable implementation with a public no-argument constructor", invalid);
         }
+    }
+
+    /**
+     * Exposes the application's root config mapping, the one {@code @ConfigMapping} that extends
+     * {@link FlociCoreConfig}, as a {@link FlociCoreConfig} bean: Quarkus registers a mapping under its own type only.
+     * The build fails when there is none or more than one.
+     */
+    @BuildStep
+    @Record(ExecutionTime.RUNTIME_INIT)
+    SyntheticBeanBuildItem coreConfig(CombinedIndexBuildItem index, FlociCoreConfigRecorder recorder) {
+        DotName mapping = DotName.createSimple(ConfigMapping.class);
+        List<String> found = index.getIndex().getAllKnownSubinterfaces(DotName.createSimple(FlociCoreConfig.class))
+                .stream()
+                .filter(type -> type.declaredAnnotation(mapping) != null)
+                .map(ClassInfo::name)
+                .map(DotName::toString)
+                .sorted()
+                .toList();
+        if (found.size() != 1) {
+            throw new IllegalStateException("An application built on floci-core has exactly one @ConfigMapping that "
+                    + "extends " + FlociCoreConfig.class.getName() + "; found "
+                    + (found.isEmpty() ? "none" : found));
+        }
+        return SyntheticBeanBuildItem.configure(FlociCoreConfig.class)
+                .scope(Singleton.class)
+                .unremovable()
+                .setRuntimeInit()
+                .addInjectionPoint(ClassType.create(DotName.createSimple(found.getFirst())))
+                .createWith(recorder.config(found.getFirst()))
+                .done();
     }
 }

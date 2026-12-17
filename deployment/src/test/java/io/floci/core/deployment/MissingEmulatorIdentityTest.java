@@ -11,12 +11,13 @@ class MissingEmulatorIdentityTest {
 
     @RegisterExtension
     static final QuarkusExtensionTest APP = new QuarkusExtensionTest()
+            .withApplicationRoot(jar -> jar.addClass(AppConfig.class))
             .assertException(failure -> {
                 Throwable cause = failure;
                 while (cause != null && !(cause instanceof IllegalStateException)) {
                     cause = cause.getCause();
                 }
-                if (cause == null || !cause.getMessage().contains("found none")) {
+                if (cause == null || !cause.getMessage().contains("EmulatorIdentity; found none")) {
                     fail("expected the missing identity to fail the build", failure);
                 }
             });

@@ -14,6 +14,7 @@ import io.floci.core.json.QuarkusJacksonCustomizers;
 import io.floci.core.lifecycle.InitLifecycleState;
 import io.floci.core.storage.DefaultStoredServices;
 import io.floci.core.storage.PersistentPathValidator;
+import io.floci.core.tls.CertificateMetadata;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
 import io.quarkus.arc.deployment.SyntheticBeanBuildItem;
 import io.quarkus.deployment.annotations.BuildProducer;
@@ -22,6 +23,7 @@ import io.quarkus.deployment.annotations.ExecutionTime;
 import io.quarkus.deployment.annotations.Record;
 import io.quarkus.deployment.builditem.CombinedIndexBuildItem;
 import io.quarkus.deployment.builditem.FeatureBuildItem;
+import io.quarkus.deployment.builditem.nativeimage.ReflectiveClassBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.ServiceProviderBuildItem;
 import io.smallrye.config.ConfigMapping;
 import jakarta.inject.Singleton;
@@ -137,5 +139,12 @@ class FlociCoreProcessor {
                 .addInjectionPoint(ClassType.create(DotName.createSimple(found.getFirst())))
                 .createWith(recorder.config(found.getFirst()))
                 .done();
+    }
+
+    /** Classes core reads and writes as JSON through Jackson's reflection, kept in native images. */
+    @BuildStep
+    ReflectiveClassBuildItem jsonModels() {
+        return ReflectiveClassBuildItem.builder(CertificateMetadata.class).constructors().methods().fields()
+                .reason(FEATURE).build();
     }
 }

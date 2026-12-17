@@ -3,15 +3,17 @@ package io.floci.core.it;
 import io.floci.core.config.FlociCoreConfig;
 import io.floci.core.identity.EmulatorIdentity;
 import io.floci.core.json.CoreJackson;
+import io.floci.core.tls.CertificateMetadata;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * What core resolved at startup, as plain text, so the native integration test can check that the identity lookup,
- * the legacy-key interceptor and the root config mapping all work in a native image.
+ * the legacy-key interceptor, the root config mapping and the JSON models core registers all work in a native image.
  */
 @Path("/core-check")
 public class CoreCheckResource {
@@ -29,6 +31,16 @@ public class CoreCheckResource {
                 + "\nport=" + config.port()
                 + "\nnetwork=" + config.docker().network().orElse("")
                 + "\njackson=" + CoreJackson.maxStringLength()
+                + "\ncertificate=" + certificateRoundTrip()
                 + "\n";
+    }
+
+    /** A metadata file an older emulator wrote ({@code version}), read and written back as emulators do before CDI. */
+    private static String certificateRoundTrip() {
+        JsonMapper mapper = CoreJackson.jsonMapperBuilder().build();
+        CertificateMetadata metadata = mapper.readValue("{\"hostnames\":[\"localhost\"],\"version\":\"0.9.0\"}",
+                CertificateMetadata.class);
+        CertificateMetadata again = mapper.readValue(mapper.writeValueAsString(metadata), CertificateMetadata.class);
+        return again.getHostnames() + "/" + again.getFlociVersion();
     }
 }

@@ -12,6 +12,8 @@ import io.floci.core.identity.EmulatorIdentity;
 import io.floci.core.identity.EmulatorIdentityProducer;
 import io.floci.core.json.QuarkusJacksonCustomizers;
 import io.floci.core.lifecycle.InitLifecycleState;
+import io.floci.core.storage.DefaultStoredServices;
+import io.floci.core.storage.PersistentPathValidator;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
 import io.quarkus.arc.deployment.SyntheticBeanBuildItem;
 import io.quarkus.deployment.annotations.BuildProducer;
@@ -57,14 +59,15 @@ class FlociCoreProcessor {
     }
 
     /**
-     * Beans an emulator injects when it starts containers. Unlike {@link #beans}, they may be removed: an application
-     * that starts no containers has no Docker client for them.
+     * Beans an emulator injects where it needs them. Unlike {@link #beans}, they are removed when nothing injects them:
+     * an application that starts no containers has no Docker client for the resolvers.
      */
     @BuildStep
-    AdditionalBeanBuildItem dockerBeans() {
+    AdditionalBeanBuildItem removableBeans() {
         return AdditionalBeanBuildItem.builder()
                 .addBeanClasses(DockerHostResolver.class, CurrentContainerNetworkResolver.class,
-                        DefaultNetworkOwnership.class, DefaultDockerClients.class)
+                        DefaultNetworkOwnership.class, DefaultDockerClients.class, PersistentPathValidator.class,
+                        DefaultStoredServices.class)
                 .build();
     }
 

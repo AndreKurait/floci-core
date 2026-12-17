@@ -4,6 +4,10 @@ import io.floci.core.CoreVersion;
 import io.floci.core.config.FlociCoreConfig;
 import io.floci.core.config.FlociCoreConfigRecorder;
 import io.floci.core.docker.ContainerDetector;
+import io.floci.core.docker.CurrentContainerNetworkResolver;
+import io.floci.core.docker.DefaultDockerClients;
+import io.floci.core.docker.DefaultNetworkOwnership;
+import io.floci.core.docker.DockerHostResolver;
 import io.floci.core.identity.EmulatorIdentity;
 import io.floci.core.identity.EmulatorIdentityProducer;
 import io.floci.core.json.QuarkusJacksonCustomizers;
@@ -49,6 +53,18 @@ class FlociCoreProcessor {
                         QuarkusJacksonCustomizers.FactoryCustomizer.class,
                         QuarkusJacksonCustomizers.MapperCustomizer.class)
                 .setUnremovable()
+                .build();
+    }
+
+    /**
+     * Beans an emulator injects when it starts containers. Unlike {@link #beans}, they may be removed: an application
+     * that starts no containers has no Docker client for them.
+     */
+    @BuildStep
+    AdditionalBeanBuildItem dockerBeans() {
+        return AdditionalBeanBuildItem.builder()
+                .addBeanClasses(DockerHostResolver.class, CurrentContainerNetworkResolver.class,
+                        DefaultNetworkOwnership.class, DefaultDockerClients.class)
                 .build();
     }
 

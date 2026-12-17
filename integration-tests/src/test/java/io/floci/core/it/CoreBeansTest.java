@@ -2,6 +2,7 @@ package io.floci.core.it;
 
 import io.floci.core.config.FlociCoreConfig;
 import io.floci.core.docker.ContainerDetector;
+import io.floci.core.docker.DockerHostResolver;
 import io.floci.core.lifecycle.InitLifecycleState;
 import io.floci.core.lifecycle.InitializationHook;
 import io.quarkus.test.junit.QuarkusTest;
@@ -27,10 +28,15 @@ class CoreBeansTest {
     @Inject
     FlociCoreConfig config;
 
+    @Inject
+    DockerHostResolver dockerHostResolver;
+
     @Test
     void theSharedBeansAreThere() {
         containerDetector.isRunningInContainer();
         assertFalse(initLifecycleState.isBootCompleted());
+        // No Docker client in this application: the address is worked out without one.
+        assertFalse(dockerHostResolver.resolve().isBlank());
         assertEquals(List.of(new File("/etc/floci-it/init/boot.d")),
                 InitializationHook.BOOT.getPrimaryPaths(InitializationHook.root(config.initHooks())));
     }

@@ -24,6 +24,11 @@
             <groupId>org.jboss.logging</groupId>
             <artifactId>jboss-logging</artifactId>
         </dependency>
+        <!-- The Docker client the network and host resolvers inspect the emulator's own container with. -->
+        <dependency>
+            <groupId>com.github.docker-java</groupId>
+            <artifactId>docker-java-core</artifactId>
+        </dependency>
         <!-- The request mappers' setup and the customizers of the mapper Quarkus manages (io.floci.core.json). -->
         <dependency>
             <groupId>io.quarkus</groupId>
@@ -41,6 +46,12 @@
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Docker client stand-ins for the network and host resolvers' tests. -->
+        <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-core</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- Not in the Quarkus BOM; the storage format fixtures compare records field by field with it. -->

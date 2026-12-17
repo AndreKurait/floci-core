@@ -36,4 +36,23 @@ class JacksonTest {
         assertEquals(CoreJackson.JACKSON2_MAX_NESTING_DEPTH,
                 quarkusMapper.tokenStreamFactory().streamReadConstraints().getMaxNestingDepth());
     }
+    @Test
+    void theInjectedMapperKeepsLegacyNamesAndViewInclusion() {
+        assertEquals("{\"etag\":\"legacy\"}",
+                quarkusMapper.writerWithView(AView.class).writeValueAsString(new LegacyBean()));
+    }
+
+    public static class AView {
+    }
+
+    public static class LegacyBean {
+        public String getETag() {
+            return "legacy";
+        }
+
+        public Void getNothing() {
+            return null;
+        }
+    }
+
 }

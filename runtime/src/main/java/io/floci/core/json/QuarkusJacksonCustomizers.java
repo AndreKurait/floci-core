@@ -55,7 +55,8 @@ public final class QuarkusJacksonCustomizers {
 
         @Override
         public void customize(JsonMapper.Builder builder) {
-            builder.disable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
+            Jackson2Compatibility.configureMapperFeatures(builder)
+                    .disable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
                     .disable(MapperFeature.DETECT_PARAMETER_NAMES)
                     .disable(MapperFeature.FIX_FIELD_NAME_UPPER_CASE_PREFIX)
                     .disable(EnumFeature.READ_ENUMS_USING_TO_STRING)

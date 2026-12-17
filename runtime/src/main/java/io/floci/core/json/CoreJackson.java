@@ -81,14 +81,11 @@ public final class CoreJackson {
 
     /** A CBOR mapper builder with Jackson 2 defaults. */
     public static CBORMapper.Builder cborMapperBuilder() {
-        CBORFactory factory = CBORFactory.builder()
-                .configureForJackson2()
+        CBORFactory factory = Jackson2Compatibility.configureCborFactory(CBORFactory.builder())
                 .streamReadConstraints(jackson2ReadConstraints().build())
                 .streamWriteConstraints(jackson2WriteConstraints())
                 .build();
-        CBORMapper.Builder builder = CBORMapper.builder(factory);
-        builder.configureForJackson2();
-        return builder;
+        return Jackson2Compatibility.configureMapper(CBORMapper.builder(factory));
     }
 
     /**
@@ -118,9 +115,6 @@ public final class CoreJackson {
     }
 
     private static JsonMapper.Builder jackson2MapperBuilder(JsonFactory factory) {
-        JsonMapper.Builder builder = JsonMapper.builder(factory);
-        // configureForJackson2() returns the generic MapperBuilder, so it is not chained.
-        builder.configureForJackson2();
-        return builder;
+        return Jackson2Compatibility.configureMapper(JsonMapper.builder(factory));
     }
 }

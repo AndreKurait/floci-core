@@ -122,6 +122,47 @@ class CurrentContainerNetworkResolverTest {
     }
 
     @Test
+    void resolveNetworkName_prefersAnUninspectedNetworkToAKnownOwnedNetwork() {
+        CurrentContainerNetworkResolver resolver = resolverOn(networks(
+                "owned", "172.20.0.2", "user-network", "172.19.0.2"), name -> {
+                    if ("user-network".equals(name)) {
+                        throw new IllegalStateException("The daemon is busy");
+                    }
+                    return Map.of(FlociLabels.OWNER, "default/4566");
+                });
+
+        assertEquals(Optional.of("user-network"), resolver.resolveNetworkName());
+        assertEquals(Optional.of("172.19.0.2"), resolver.resolveContainerIp());
+    }
+
+    @Test
+    void resolveNetworkName_retriesWithTheReplacementClientAfterInspectionFails() {
+        DockerClient failed = mock(DockerClient.class);
+        DockerClient recovered = mock(DockerClient.class);
+        DockerClients clients = mock(DockerClients.class);
+        when(clients.client()).thenReturn(failed, recovered);
+        when(failed.inspectContainerCmd("floci-container")).thenThrow(new IllegalStateException("closed client"));
+        InspectContainerResponse inspect = mock(InspectContainerResponse.class, RETURNS_DEEP_STUBS);
+        InspectContainerCmd command = mock(InspectContainerCmd.class);
+        when(recovered.inspectContainerCmd("floci-container")).thenReturn(command);
+        when(command.exec()).thenReturn(inspect);
+        Map<String, ContainerNetwork> recoveredNetworks = Map.of("bridge", network("172.17.0.2"));
+        when(inspect.getNetworkSettings().getNetworks()).thenReturn(recoveredNetworks);
+        ContainerDetector detector = mock(ContainerDetector.class);
+        when(detector.isRunningInContainer()).thenReturn(true);
+        CurrentContainerNetworkResolver resolver = new CurrentContainerNetworkResolver(clients, detector,
+                labels -> false) {
+            @Override
+            String currentContainerId() {
+                return "floci-container";
+            }
+        };
+
+        assertEquals(Optional.empty(), resolver.resolveNetworkName());
+        assertEquals(Optional.of("bridge"), resolver.resolveNetworkName());
+    }
+
+    @Test
     void resolveNetworkName_skipsANetworkTheEmulatorsOwnRuleRecognises() {
         Function<String, Map<String, String>> labels = name -> "floci-vpc-1".equals(name)
                 ? Map.of("floci_vpc_owner_port", "4566") : Map.of();
@@ -280,20 +321,25 @@ class CurrentContainerNetworkResolverTest {
     }
 
     @Test
-    void resolvePublishedPort_inspectFails_cachesTheEmptyResult() {
+    void resolvePublishedPort_retriesAfterInspectionFails() {
         DockerClient dockerClient = mock(DockerClient.class);
         ContainerDetector containerDetector = mock(ContainerDetector.class);
         when(containerDetector.isRunningInContainer()).thenReturn(true);
         InspectContainerCmd inspectCmd = mock(InspectContainerCmd.class);
         when(dockerClient.inspectContainerCmd("floci-container")).thenReturn(inspectCmd);
-        when(inspectCmd.exec()).thenThrow(new RuntimeException("Docker daemon unreachable"));
+        InspectContainerResponse recovered = mock(InspectContainerResponse.class, RETURNS_DEEP_STUBS);
+        Ports ports = new Ports();
+        ports.bind(ExposedPort.tcp(4566), Ports.Binding.bindPort(49173));
+        when(recovered.getNetworkSettings().getPorts()).thenReturn(ports);
+        when(inspectCmd.exec()).thenThrow(new RuntimeException("Docker daemon unreachable")).thenReturn(recovered);
 
         CurrentContainerNetworkResolver resolver =
                 new TestResolver(dockerClient, containerDetector, "floci-container");
 
         assertTrue(resolver.resolvePublishedPort(4566).isEmpty());
-        assertTrue(resolver.resolvePublishedPort(4566).isEmpty());
-        verify(inspectCmd, times(1)).exec();
+        assertEquals(OptionalInt.of(49173), resolver.resolvePublishedPort(4566));
+        assertEquals(OptionalInt.of(49173), resolver.resolvePublishedPort(4566));
+        verify(inspectCmd, times(2)).exec();
     }
 
     private static InspectContainerCmd inspectReturning(DockerClient dockerClient, Ports ports) {

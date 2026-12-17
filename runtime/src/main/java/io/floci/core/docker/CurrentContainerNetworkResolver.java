@@ -11,6 +11,7 @@ import org.jboss.logging.Logger;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -128,9 +129,14 @@ public class CurrentContainerNetworkResolver {
             return cachedPublishedPort;
         }
 
-        OptionalInt resolvedPublishedPort = detectPublishedPort(containerPort);
-        OptionalInt publishedPort = cachedPublishedPorts.putIfAbsent(containerPort, resolvedPublishedPort);
-        return publishedPort == null ? resolvedPublishedPort : publishedPort;
+        try {
+            OptionalInt resolvedPublishedPort = detectPublishedPort(containerPort);
+            OptionalInt publishedPort = cachedPublishedPorts.putIfAbsent(containerPort, resolvedPublishedPort);
+            return publishedPort == null ? resolvedPublishedPort : publishedPort;
+        } catch (Exception e) {
+            LOG.debugv("Could not resolve published port {0}: {1}", String.valueOf(containerPort), e.getMessage());
+            return OptionalInt.empty();
+        }
     }
 
     Optional<CurrentContainerNetwork> resolve() {
@@ -138,16 +144,18 @@ public class CurrentContainerNetworkResolver {
         if (cached != null) {
             return cached;
         }
-        cachedNetwork = detect();
-        return cachedNetwork;
+        Optional<CurrentContainerNetwork> detected = detect();
+        if (detected.isPresent()) {
+            cachedNetwork = detected;
+        }
+        return detected;
     }
 
     /**
      * The host port Floci's own container publishes for {@code containerPort}, empty when it is
      * not published, Floci is not in a container, or the container cannot be inspected. Every
-     * result is cached, a failure included, as {@link #resolve()} does: a running container's
-     * port bindings never change, and an inspect that fails (no Docker access, no container id)
-     * fails the same way on the next call.
+     * successful inspection is cached, including an absent binding: a running container's port bindings never change.
+     * Inspection failures propagate to the caller so they are not cached and Docker recovery can be retried.
      */
     private OptionalInt detectPublishedPort(int containerPort) {
         if (!containerDetector.isRunningInContainer()) {
@@ -160,33 +168,27 @@ public class CurrentContainerNetworkResolver {
             return OptionalInt.empty();
         }
 
-        try {
-            InspectContainerResponse inspect = dockerClients.client().inspectContainerCmd(containerId).exec();
-            Ports ports = inspect.getNetworkSettings().getPorts();
-            if (ports == null || ports.getBindings() == null) {
-                return OptionalInt.empty();
-            }
-
-            Ports.Binding[] bindings = ports.getBindings().get(ExposedPort.tcp(containerPort));
-            if (bindings == null || bindings.length == 0) {
-                return OptionalInt.empty();
-            }
-
-            for (Ports.Binding binding : bindings) {
-                if (binding == null) {
-                    continue;
-                }
-                String hostPort = binding.getHostPortSpec();
-                if (hostPort != null && !hostPort.isBlank()) {
-                    return OptionalInt.of(Integer.parseInt(hostPort));
-                }
-            }
-            return OptionalInt.empty();
-        } catch (Exception e) {
-            LOG.debugv("Could not resolve published port {0} for current Docker container {1}: {2}",
-                    String.valueOf(containerPort), containerId, e.getMessage());
+        InspectContainerResponse inspect = dockerClients.client().inspectContainerCmd(containerId).exec();
+        Ports ports = inspect.getNetworkSettings().getPorts();
+        if (ports == null || ports.getBindings() == null) {
             return OptionalInt.empty();
         }
+
+        Ports.Binding[] bindings = ports.getBindings().get(ExposedPort.tcp(containerPort));
+        if (bindings == null || bindings.length == 0) {
+            return OptionalInt.empty();
+        }
+
+        for (Ports.Binding binding : bindings) {
+            if (binding == null) {
+                continue;
+            }
+            String hostPort = binding.getHostPortSpec();
+            if (hostPort != null && !hostPort.isBlank()) {
+                return OptionalInt.of(Integer.parseInt(hostPort));
+            }
+        }
+        return OptionalInt.empty();
     }
 
     private Optional<CurrentContainerNetwork> detect() {
@@ -222,8 +224,15 @@ public class CurrentContainerNetworkResolver {
     // where its containers belong: a Floci that crashed is still on it when it starts again, and what it launches would
     // join that network, reaching what only its owner should. It is taken only when Floci is on no other.
     private Optional<CurrentContainerNetwork> selectNetwork(Map<String, ContainerNetwork> networks) {
-        return selectNetwork(networks, networkName -> !isMadeByEmulator(networkName))
-                .or(() -> selectNetwork(networks, networkName -> true));
+        Map<String, Ownership> ownership = new HashMap<>();
+        networks.forEach((name, network) -> {
+            if (isUsable(network)) {
+                ownership.put(name, inspectOwnership(name));
+            }
+        });
+        return selectNetwork(networks, name -> ownership.get(name) == Ownership.EXTERNAL)
+                .or(() -> selectNetwork(networks, name -> ownership.get(name) == Ownership.UNKNOWN))
+                .or(() -> selectNetwork(networks, name -> ownership.get(name) == Ownership.EMULATOR));
     }
 
     // The first usable network eligible says, a user-defined one before the others.
@@ -249,17 +258,20 @@ public class CurrentContainerNetworkResolver {
         return !"bridge".equals(networkName) && !"host".equals(networkName) && !"none".equals(networkName);
     }
 
-    // Whether the emulator made the network, as NetworkOwnership reads its labels. One Docker cannot inspect is taken
-    // as the emulator's, so it is not mistaken for the user's own.
-    private boolean isMadeByEmulator(String networkName) {
+    // Unknown ownership stays distinct: prefer a confirmed external network, then an unknown one, then an owned one.
+    private Ownership inspectOwnership(String networkName) {
         try {
             Map<String, String> labels = dockerClients.client().inspectNetworkCmd().withNetworkId(networkName).exec().getLabels();
-            return networkOwnership.madeByEmulator(labels);
+            return networkOwnership.madeByEmulator(labels) ? Ownership.EMULATOR : Ownership.EXTERNAL;
         } catch (Exception e) {
-            LOG.warnv(e, "Could not inspect Docker network {0}, so it is not taken for Floci''s own: {1}", networkName,
+            LOG.warnv(e, "Could not inspect Docker network {0}; its ownership is unknown: {1}", networkName,
                     e.getMessage());
-            return true;
+            return Ownership.UNKNOWN;
         }
+    }
+
+    private enum Ownership {
+        EXTERNAL, UNKNOWN, EMULATOR
     }
 
     String currentContainerId() {

@@ -847,8 +847,8 @@ NOTES = {
     "docker.api-timeout": "Duration; AWS keeps api-timeout-seconds as a seconds-to-duration alias. Docker transport validation and retry budgets remain emulator-owned.",
     "docker.host-override": "Canonical override; AWS's former Lambda key and Azure's Functions key remain aliases.",
     "storage.services.*.flush-interval": "Per-service Duration overrides stay in each emulator. The former millisecond keys remain conversion aliases where declared.",
-    "storage.hybrid.flush-interval": "Shared global Duration. Azure also accepts storage.hybrid.flush-interval-ms.",
-    "jackson.max-string-length": "Jackson string-length limit (not the HTTP request-body size). 100,000,000 by default; Azure overrides it to 536,870,912. Used by the Quarkus mapper and largePayloadConstraints(); changing configuration after a mapper is built does not rebuild it.",
+    "storage.hybrid.flush-interval": "Shared fallback Duration for stores without a per-service interval. AWS always supplies a per-service interval (5000 ms fallback), so this global value does not change AWS store timing. Azure also accepts storage.hybrid.flush-interval-ms.",
+    "jackson.max-string-length": "Jackson string-length limit (not the HTTP request-body size). 100,000,000 by default; Azure overrides it to 536,870,912. Used by the Quarkus-managed mapper and configured large-payload builders, not every standalone mapper. AWS ordinary mapper builders retain 20,000,000. Changing configuration after a mapper is built does not rebuild it.",
     "tls.https-port": "Canonical public HTTPS port; AWS still accepts tls.aws-https-port.",
     "init-hooks.dir": "An unset directory uses the emulator identity's default root; only AWS also searches the LocalStack compatibility root.",
 }

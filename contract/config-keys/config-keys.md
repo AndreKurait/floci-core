@@ -85,7 +85,7 @@ Keys per emulator on `origin/main`: aws 842, az 265, gcp 132, oci 141. Rows: 125
 
 | Current configuration key | aws (`floci.`) | az (`floci-az.`) | gcp (`floci-gcp.`) | oci (`floci-oci.`) | Notes |
 |---|---|---|---|---|---|
-| `jackson.max-string-length`<br>*current key* | `jackson.max-string-length` = `100000000` | `jackson.max-string-length` = `100000000` (yml `536870912`) | `jackson.max-string-length` = `100000000` | `jackson.max-string-length` = `100000000` | Jackson string-length limit (not the HTTP request-body size). 100,000,000 by default; Azure overrides it to 536,870,912. Used by the Quarkus mapper and largePayloadConstraints(); changing configuration after a mapper is built does not rebuild it. |
+| `jackson.max-string-length`<br>*current key* | `jackson.max-string-length` = `100000000` | `jackson.max-string-length` = `100000000` (yml `536870912`) | `jackson.max-string-length` = `100000000` | `jackson.max-string-length` = `100000000` | Jackson string-length limit (not the HTTP request-body size). 100,000,000 by default; Azure overrides it to 536,870,912. Used by the Quarkus-managed mapper and configured large-payload builders, not every standalone mapper. AWS ordinary mapper builders retain 20,000,000. Changing configuration after a mapper is built does not rebuild it. |
 
 ### protocols
 
@@ -123,7 +123,7 @@ Keys per emulator on `origin/main`: aws 842, az 265, gcp 132, oci 141. Rows: 125
 | `storage.efs.owner-uid`<br>*current key* | `storage.efs.owner-uid` = none |  |  |  |  |
 | `storage.efs.root-permissions`<br>*current key* | `storage.efs.root-permissions` = none |  |  |  |  |
 | `storage.host-persistent-path`<br>*current key* | `storage.host-persistent-path` = `${floci.storage.persistent-path}` (yml `./data`) | `storage.host-persistent-path` = `${floci-az.storage.persistent-path}` (yml `./data`) | `storage.host-persistent-path` = `./data` | `storage.host-persistent-path` = `${floci-oci.storage.persistent-path}` (yml `./data`) |  |
-| `storage.hybrid.flush-interval`<br>*current key* | `storage.hybrid.flush-interval` = `PT5S` | `storage.hybrid.flush-interval` = `PT5S` (yml `5s`) | `storage.hybrid.flush-interval` = `PT5S` | `storage.hybrid.flush-interval` = `PT5S` | Defaults differ. Shared global Duration. Azure also accepts storage.hybrid.flush-interval-ms. |
+| `storage.hybrid.flush-interval`<br>*current key* | `storage.hybrid.flush-interval` = `PT5S` | `storage.hybrid.flush-interval` = `PT5S` (yml `5s`) | `storage.hybrid.flush-interval` = `PT5S` | `storage.hybrid.flush-interval` = `PT5S` | Defaults differ. Shared fallback Duration for stores without a per-service interval. AWS always supplies a per-service interval (5000 ms fallback), so this global value does not change AWS store timing. Azure also accepts storage.hybrid.flush-interval-ms. |
 | `storage.mode`<br>*current key* | `storage.mode` = `memory` | `storage.mode` = `memory` | `storage.mode` = `memory` | `storage.mode` = `memory` |  |
 | `storage.persistent-path`<br>*current key* | `storage.persistent-path` = `./data` | `storage.persistent-path` = `./data` | `storage.persistent-path` = `./data` | `storage.persistent-path` = `./data` |  |
 | `storage.prune-volumes-on-delete`<br>*current key* | `storage.prune-volumes-on-delete` = `false` | `storage.prune-volumes-on-delete` = `false` | `storage.prune-volumes-on-delete` = `false` | `storage.prune-volumes-on-delete` = `false` |  |

@@ -6,7 +6,8 @@ import java.time.Duration;
 
 /**
  * The {@link StorageSettings} core's config groups already hold: the storage mode, the data directory, the hybrid
- * flush interval and the WAL compaction interval, with the config prefix and WAL dialect from the emulator's identity.
+ * flush interval, memory seeding and the WAL compaction interval, with the config prefix and WAL dialect from the
+ * emulator's identity.
  * An emulator extends it for what stays its own, the per-service mode and flush interval, and produces it as its
  * {@code StorageSettings} bean; it is not a bean itself, so it never competes with the emulator's.
  */
@@ -26,6 +27,11 @@ public class ConfigStorageSettings implements StorageSettings {
     @Override
     public String mode() {
         return config.storage().mode();
+    }
+
+    @Override
+    public boolean memoryLoadOnStart() {
+        return config.storage().memory().loadOnStart();
     }
 
     @Override

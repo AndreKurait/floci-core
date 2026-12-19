@@ -27,11 +27,24 @@ public interface CoreStorageConfig {
     @WithDefault("false")
     boolean pruneVolumesOnDelete();
 
+    /** {@code storage.memory.*}. */
+    Memory memory();
+
     /** {@code storage.wal.*}. */
     Wal wal();
 
     /** {@code storage.hybrid.*}. */
     Hybrid hybrid();
+
+    /** {@code storage.memory.*}. */
+    interface Memory {
+        /**
+         * {@code storage.memory.load-on-start}: read a memory store's initial state from its persistent/hybrid
+         * {@code <name>.json} file. The file is read once and never written; WAL snapshots and logs are not read.
+         */
+        @WithDefault("false")
+        boolean loadOnStart();
+    }
 
     /** {@code storage.wal.*}. */
     interface Wal {

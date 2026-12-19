@@ -1,5 +1,6 @@
 package io.floci.core.it;
 
+import io.floci.core.config.ConfigStorageSettings;
 import io.floci.core.config.FlociCoreConfig;
 import io.floci.core.identity.EmulatorIdentity;
 import io.floci.core.json.CoreJackson;
@@ -29,6 +30,7 @@ public class CoreCheckResource {
     public String check() {
         return "prefix=" + identity.configPrefix()
                 + "\nport=" + config.port()
+                + "\nmemory-load-on-start=" + new ConfigStorageSettings(config).memoryLoadOnStart()
                 + "\nnetwork=" + config.docker().network().orElse("")
                 + "\njackson=" + CoreJackson.maxStringLength()
                 + "\ncertificate=" + certificateRoundTrip()

@@ -56,9 +56,10 @@ public interface StorageSettings {
     }
 
     /**
-     * {@code storage.memory.load-on-start}: whether a {@code memory} store starts from the file a file-backed mode
-     * left at its path under {@link #persistentPath()}. The store reads that file once, when it opens, and never
-     * writes it. False by default: a memory store starts empty.
+     * {@code storage.memory.load-on-start}: whether a {@code memory} store starts from the {@code <name>.json}
+     * file a persistent/hybrid store left under {@link #persistentPath()}. The store reads that file once, when it
+     * opens, and never writes it. WAL snapshots and logs are not seed inputs. False by default: a memory store
+     * starts empty.
      */
     default boolean memoryLoadOnStart() {
         return false;

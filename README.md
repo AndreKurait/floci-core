@@ -112,6 +112,28 @@ Java 25 and Docker:
 ./mvnw verify -Pnative -pl integration-tests -am   # native image test (needs GraalVM or a container build)
 ```
 
+## Starting memory stores from saved JSON
+
+`<prefix>.storage.memory.load-on-start` defaults to `false`: memory stores start empty. After adopting a core release
+containing this setting, an emulator can enable it with its normal configuration prefix:
+
+| Emulator | Property | Environment variable |
+|---|---|---|
+| AWS | `floci.storage.memory.load-on-start` | `FLOCI_STORAGE_MEMORY_LOAD_ON_START` |
+| Azure | `floci-az.storage.memory.load-on-start` | `FLOCI_AZ_STORAGE_MEMORY_LOAD_ON_START` |
+| GCP | `floci-gcp.storage.memory.load-on-start` | `FLOCI_GCP_STORAGE_MEMORY_LOAD_ON_START` |
+| OCI | `floci-oci.storage.memory.load-on-start` | `FLOCI_OCI_STORAGE_MEMORY_LOAD_ON_START` |
+
+Set the value to `true` alongside `storage.mode=memory` and the desired `storage.persistent-path`. A memory store reads
+its persistent/hybrid `<name>.json` file once when it opens. A missing file starts empty; an unreadable or invalid file
+fails initialization. Runtime changes stay in memory, including after flush or shutdown, and the seed bytes remain
+unchanged. Reset clears an open seeded store while preserving its seed for a fresh process or factory to load again.
+WAL `<name>-snapshot.json` and `<name>.wal` files are not seed inputs. The flag affects memory stores, including services
+whose mode is overridden to memory; it does not change persistent, hybrid or WAL storage behavior.
+
+The generated configuration inventory describes the versions pinned by the emulators. It gains this key when those
+emulators adopt the core release containing it; the pinned 0.3.0 source inventory remains unchanged.
+
 ## Resetting storage
 
 `StorageFactory.clearAll()` clears registered stores. For an emulator-wide reset, use

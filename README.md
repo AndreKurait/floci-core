@@ -77,6 +77,31 @@ floci-core has its own release schedule, independent of the emulators. Versions 
 in, and `1.0.0` once all four emulators run on it. After that: minor for additions, patch for fixes (released at any
 time), major for breaking API, on-disk format or config key changes.
 
+### Publishing and confirming a release
+
+Set a stable version in the POMs and tag that commit `vX.Y.Z`. The tag must include the upload-only release
+configuration. Run **Release** from the default branch with that tag. It builds, tests, signs and uploads once;
+`./mvnw -B -Prelease deploy` also stops after upload acknowledgement rather than waiting for publication.
+
+The workflow saves the accepted deployment ID, original tag/commit, upload run ID and hashes of the signed bundle
+files in the `central-deployment-vX.Y.Z` artifact. A separate confirmation job polls Central for up to 90 minutes
+and checks all artifact and signature files on the public repository. Success requires both `PUBLISHED` and
+matching files. Public files can appear while the Portal still reports `PUBLISHING`.
+
+If confirmation times out, run **Release confirmation** with the original `tag` and `upload_run_id`. It downloads
+that run's receipt and resumes status/repository checks without building, signing or uploading. Do not rerun the
+upload job or dispatch another Release for an accepted deployment. Upload-job reruns, tags with an existing receipt
+and versions already visible on Central are refused. The separate **Release deployment status** workflow remains
+available for inspecting a deployment ID directly.
+
+Receipts and confirmation progress are retained as workflow artifacts for 90 days; download the receipt for longer
+retention. If the runner stops before the receipt artifact is saved, recover the accepted ID from the original logs
+or Central Portal and inspect it before taking further action. A missing or expired receipt is not permission to
+upload again. This workflow change does not retrofit receipts onto older releases.
+
+The implementation uses Sonatype's documented [upload acknowledgement](https://central.sonatype.org/publish/publish-portal-maven/#waituntil)
+and [deployment status API](https://central.sonatype.org/publish/publish-portal-api/#verify-status-of-the-deployment).
+
 ## Building
 
 Java 25 and Docker:

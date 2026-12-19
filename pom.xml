@@ -293,7 +293,8 @@
                         <configuration>
                             <publishingServerId>central</publishingServerId>
                             <autoPublish>true</autoPublish>
-                            <waitUntil>published</waitUntil>
+                            <!-- Record acceptance before a separate workflow job waits for publication. -->
+                            <waitUntil>uploaded</waitUntil>
                             <excludeArtifacts>floci-core-integration-tests</excludeArtifacts>
                         </configuration>
                     </plugin>

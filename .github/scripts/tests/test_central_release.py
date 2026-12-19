@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
@@ -188,7 +189,7 @@ class CentralReleaseTest(unittest.TestCase):
     def test_receipt_matches_tag_run_repository_and_immutable_source(self):
         path = self.output / "deployment.json"
         release.write_json(path, self.receipt)
-        with patch.object(release, "request", return_value=response({"path": ".github/workflows/release.yml",
+        with patch.object(release, "request", return_value=response({"path": ".github/workflows/release.yml@main",
                                                                     "event": "workflow_dispatch"})):
             self.assertEqual(release.load_receipt(path, "v0.4.0", "123", self.root), self.receipt)
         for field, value in [("tag", "v9.9.9"), ("upload_run_id", "999"),
@@ -202,10 +203,44 @@ class CentralReleaseTest(unittest.TestCase):
     def test_receipt_cannot_come_from_a_pull_request_artifact(self):
         path = self.output / "deployment.json"
         release.write_json(path, self.receipt)
-        with patch.object(release, "request", return_value=response({"path": ".github/workflows/ci.yml",
-                                                                    "event": "pull_request"})), \
-                self.assertRaisesRegex(release.ReleaseError, "original Release"):
-            release.load_receipt(path, "v0.4.0", "123", self.root)
+        runs = [{"path": ".github/workflows/ci.yml@main", "event": "workflow_dispatch"},
+                {"path": ".github/workflows/release.yml@main", "event": "pull_request"},
+                {"path": ".github/workflows/release.yml.other@main", "event": "workflow_dispatch"}]
+        for run in runs:
+            with self.subTest(run=run), patch.object(release, "request", return_value=response(run)), \
+                    self.assertRaisesRegex(release.ReleaseError, "original Release"):
+                release.load_receipt(path, "v0.4.0", "123", self.root)
+
+    def test_receipt_accepts_bare_and_ref_suffixed_release_workflow_paths(self):
+        path = self.output / "deployment.json"
+        release.write_json(path, self.receipt)
+        for suffix in ["", "@main", "@refs/heads/main", "@refs/tags/v0.4.0", "@" + COMMIT]:
+            run = {"path": ".github/workflows/release.yml" + suffix, "event": "workflow_dispatch"}
+            with self.subTest(suffix=suffix), patch.object(release, "request", return_value=response(run)):
+                self.assertEqual(release.load_receipt(path, "v0.4.0", "123", self.root), self.receipt)
+
+    def test_cli_ref_suffixed_upload_run_reaches_confirmation_without_upload(self):
+        path = self.output / "deployment.json"
+        release.write_json(path, self.receipt)
+        calls = []
+
+        def network(url, **kwargs):
+            calls.append(url)
+            if url.startswith("https://api.github.com/"):
+                return response({"path": ".github/workflows/release.yml@main", "event": "workflow_dispatch"})
+            if url.startswith(release.PORTAL):
+                return response(self.status("PUBLISHED"))
+            return io.BytesIO(self.files[url.removeprefix(release.REPOSITORY)])
+
+        args = [str(SCRIPT), "confirm", "--receipt", str(path), "--source", str(self.root),
+                "--output", str(self.output), "--tag", "v0.4.0", "--upload-run-id", "123"]
+        with patch.object(sys, "argv", args), patch.object(release, "request", side_effect=network), \
+                patch.object(release.subprocess, "Popen") as upload, \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(release.main(), 0)
+        upload.assert_not_called()
+        self.assertTrue(any(url.startswith(release.PORTAL) for url in calls))
+        self.assertTrue(json.loads((self.output / "confirmation.json").read_text())["confirmed"])
 
     def test_snapshot_tag_mismatch_and_old_wait_configuration_refused_before_network(self):
         with patch.object(release, "request") as network:

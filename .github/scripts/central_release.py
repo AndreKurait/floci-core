@@ -210,7 +210,9 @@ def load_receipt(path, tag, run_id, source):
     with request(f"https://api.github.com/repos/{repository}/actions/runs/{run_id}",
                  authorization="Bearer " + os.environ["GH_TOKEN"]) as response:
         run = json.load(response)
-    if run.get("path") != ".github/workflows/release.yml" or run.get("event") != "workflow_dispatch":
+    # GitHub can return either the workflow path or that path followed by @ref.
+    workflow_path = run.get("path", "").partition("@")[0]
+    if workflow_path != ".github/workflows/release.yml" or run.get("event") != "workflow_dispatch":
         raise ReleaseError("The receipt must come from an original Release workflow dispatch.")
     return receipt
 

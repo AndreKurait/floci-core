@@ -29,6 +29,7 @@ class FlociCoreConfigTest {
         assertEquals(4500, core.port());
         assertEquals("http://localhost:4500", core.baseUrl());
         assertEquals("memory", core.storage().mode());
+        assertFalse(core.storage().memory().loadOnStart());
         assertEquals("./data", core.storage().hostPersistentPath());
         assertEquals(Duration.ofSeconds(5), core.storage().hybrid().flushInterval());
         assertEquals(30000L, core.storage().wal().compactionIntervalMs());
@@ -50,6 +51,7 @@ class FlociCoreConfigTest {
         ConfigStorageSettings settings = new ConfigStorageSettings(core);
 
         assertEquals("memory", settings.mode());
+        assertFalse(settings.memoryLoadOnStart());
         assertEquals("./data", settings.persistentPath());
         assertEquals(Duration.ofSeconds(5), settings.hybridFlushInterval());
         assertEquals(30000L, settings.walCompactionIntervalMs());

@@ -23,7 +23,8 @@ import java.util.function.Predicate;
  * Runtime changes stay in memory and are lost on shutdown.
  *
  * <p>A store given a seed file loads that file once, when it is loaded, and never writes it: it starts from state a
- * file-backed mode left there (a pre-provisioned image, say) and then keeps every change in memory only.
+ * persistent/hybrid JSON store left there (a pre-provisioned image, say) and then keeps every change in memory only.
+ * WAL snapshots and logs are not read as seed files.
  */
 public class InMemoryStorage<K, V> implements StorageBackend<K, V> {
 

@@ -97,6 +97,22 @@ def public_files(files, deadline):
     return matched
 
 
+def public_artifact_exists(path):
+    for attempt in range(6):
+        try:
+            with request(REPOSITORY + path):
+                return True
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                return False
+            if error.code not in TRANSIENT_HTTP or attempt == 5:
+                raise ReleaseError(f"Release preflight returned HTTP {error.code}.") from None
+        except (urllib.error.URLError, TimeoutError):
+            if attempt == 5:
+                raise ReleaseError("Release preflight could not reach the public repository.") from None
+        time.sleep(2 ** attempt)
+
+
 def preflight(source, tag):
     version = version_for(tag)
     ns = {"m": "http://maven.apache.org/POM/4.0.0"}
@@ -120,12 +136,8 @@ def preflight(source, tag):
         raise ReleaseError("An accepted-upload receipt already exists for this tag. Use Release confirmation.")
     for artifact in MODULES:
         path = f"io/floci/{artifact}/{version}/{artifact}-{version}.pom"
-        try:
-            with request(REPOSITORY + path):
-                raise ReleaseError("This version is already available on Central. Do not upload it again.")
-        except urllib.error.HTTPError as error:
-            if error.code != 404:
-                raise ReleaseError(f"Release preflight returned HTTP {error.code}.") from None
+        if public_artifact_exists(path):
+            raise ReleaseError("This version is already available on Central. Do not upload it again.")
     return version
 
 

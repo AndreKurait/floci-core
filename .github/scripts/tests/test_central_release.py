@@ -267,6 +267,74 @@ class CentralReleaseTest(unittest.TestCase):
             self.pom()
             release.preflight(self.root, "v0.4.0")
 
+    def test_preflight_retries_temporary_repository_errors(self):
+        self.pom()
+        failures = [urllib.error.HTTPError("public", 429, "limited", {}, None),
+                    urllib.error.HTTPError("public", 503, "unavailable", {}, None),
+                    urllib.error.URLError("temporary"), TimeoutError()]
+        for failure in failures:
+            calls = []
+
+            def network(url, **kwargs):
+                calls.append((url, kwargs))
+                if url.startswith("https://api.github.com/"):
+                    return response({"total_count": 0})
+                self.assertEqual(kwargs, {})
+                if len(calls) == 2:
+                    raise failure
+                raise urllib.error.HTTPError(url, 404, "missing", {}, None)
+
+            with self.subTest(failure=type(failure).__name__), \
+                    patch.object(release, "request", side_effect=network), \
+                    patch.object(release.time, "sleep") as sleep:
+                self.assertEqual(release.preflight(self.root, "v0.4.0"), "0.4.0")
+            sleep.assert_called_once_with(1)
+            self.assertEqual(len(calls), len(release.MODULES) + 2)
+
+    def test_preflight_existing_version_after_retry_stops_before_maven(self):
+        self.pom()
+        limited = urllib.error.HTTPError("public", 429, "limited", {}, None)
+        with patch.object(release, "request", side_effect=[response({"total_count": 0}),
+                                                          limited, io.BytesIO(b"pom")]), \
+                patch.object(release.time, "sleep") as sleep, \
+                patch.object(release.subprocess, "Popen") as process, \
+                self.assertRaisesRegex(release.ReleaseError, "already available"):
+            release.upload(self.root, self.output, "v0.4.0")
+        sleep.assert_called_once_with(1)
+        process.assert_not_called()
+
+    def test_preflight_retry_exhaustion_stops_before_maven(self):
+        self.pom()
+        calls = []
+
+        def network(url, **kwargs):
+            calls.append(url)
+            if url.startswith("https://api.github.com/"):
+                return response({"total_count": 0})
+            raise urllib.error.HTTPError(url, 429, "limited", {}, None)
+
+        with patch.object(release, "request", side_effect=network), \
+                patch.object(release.time, "sleep") as sleep, \
+                patch.object(release.subprocess, "Popen") as process, \
+                self.assertRaisesRegex(release.ReleaseError, "HTTP 429"):
+            release.upload(self.root, self.output, "v0.4.0")
+        process.assert_not_called()
+        self.assertEqual(len(calls), 7)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2, 4, 8, 16])
+        self.assertFalse((self.output / "accepted.json").exists())
+
+    def test_preflight_auth_failure_is_not_retried(self):
+        self.pom()
+        failure = urllib.error.HTTPError("public", 401, "private server body", {}, None)
+        with patch.object(release, "request", side_effect=[response({"total_count": 0}), failure]) as network, \
+                patch.object(release.time, "sleep") as sleep, \
+                patch.object(release.subprocess, "Popen") as process, \
+                self.assertRaisesRegex(release.ReleaseError, "HTTP 401"):
+            release.upload(self.root, self.output, "v0.4.0")
+        sleep.assert_not_called()
+        process.assert_not_called()
+        self.assertEqual(network.call_count, 2)
+
     def test_acceptance_recorded_even_when_maven_later_fails(self):
         self.bundle()
         process = MagicMock()

@@ -83,6 +83,10 @@ Set a stable version in the POMs and tag that commit `vX.Y.Z`. The tag must incl
 configuration. Run **Release** from the default branch with that tag. It builds, tests, signs and uploads once;
 `./mvnw -B -Prelease deploy` also stops after upload acknowledgement rather than waiting for publication.
 
+Before Maven starts, public artifact availability checks retry transient repository failures up to six times,
+with bounded exponential backoff. An existing artifact or an inconclusive check still prevents upload. These
+retries apply only to read-only preflight probes, never to Maven deployment or an accepted upload.
+
 The workflow saves the accepted deployment ID, original tag/commit, upload run ID and hashes of the signed bundle
 files in the `central-deployment-vX.Y.Z` artifact. A separate confirmation job polls Central for up to 90 minutes
 and checks all artifact and signature files on the public repository. Success requires both `PUBLISHED` and

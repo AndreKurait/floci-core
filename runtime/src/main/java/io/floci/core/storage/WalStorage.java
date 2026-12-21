@@ -445,9 +445,8 @@ public class WalStorage<K, V> implements StorageBackend<K, V>, StorageWorkers {
     }
 
     /**
-     * Stops the background compaction without a final compaction. For the factory's lifecycle: a store stopped this
-     * way no longer compacts on its own; its writes still append to the log, and only an explicit {@link #flush()},
-     * {@link #checkpoint()} or {@link #shutdown()} compacts it.
+     * Stops the background compaction without a final compaction. It is for the factory's lifecycle: do not write
+     * through the store afterwards.
      *
      * @return whether the compaction thread has exited, so no compaction can still be running
      */

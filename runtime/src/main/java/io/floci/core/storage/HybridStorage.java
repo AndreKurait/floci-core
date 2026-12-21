@@ -151,9 +151,8 @@ public class HybridStorage<K, V> implements StorageBackend<K, V>, StorageWorkers
     }
 
     /**
-     * Stops the background flusher without a final flush. For the factory's lifecycle: a store stopped this way no
-     * longer writes its file on its own, so only an explicit {@link #flush()} or {@link #shutdown()} saves later
-     * changes.
+     * Stops the background flusher without a final flush. It is for the factory's lifecycle: do not write through the
+     * store afterwards.
      *
      * @return whether the flusher has exited, so no flush can still be running
      */

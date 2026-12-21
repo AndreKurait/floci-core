@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -360,6 +361,54 @@ class StorageFactoryLockTest {
             assertTrue(isLockedByThisJvm());
         } finally {
             broken.stopAs(WorkerBackend.Stop.STOPS);
+            factory.releaseDataDirectory();
+        }
+        assertFalse(isLockedByThisJvm());
+    }
+
+    /**
+     * A failed backend that compares equal to one already tracked is still tracked on its own, so its workers that do
+     * not stop keep the directory locked.
+     */
+    @Test
+    void aFailedBackendEqualToATrackedOneStillKeepsTheLock() {
+        StorageFactory factory = factory("memory", tempDir);
+        WorkerBackend first = new WorkerBackend(WorkerBackend.Stop.STOPS).equalTo("same");
+        IllegalStateException failure = new IllegalStateException("synthetic load failure");
+        WorkerBackend second = new WorkerBackend(WorkerBackend.Stop.REFUSES, failure).equalTo("same");
+        factory.register(tempDir.resolve("first"), () -> first, backend -> { });
+        try {
+            assertSame(failure, assertThrows(IllegalStateException.class,
+                    () -> factory.register(tempDir.resolve("second"), () -> second, backend -> { })));
+
+            factory.releaseDataDirectory();
+
+            assertTrue(first.workersStopped());
+            assertFalse(factory.workersStopped());
+            assertTrue(isLockedByThisJvm());
+        } finally {
+            second.stopAs(WorkerBackend.Stop.STOPS);
+            factory.releaseDataDirectory();
+        }
+        assertFalse(isLockedByThisJvm());
+    }
+
+    /** An {@link Error} from one store's stop is logged, and every other store's workers are still stopped. */
+    @Test
+    void anErrorFromOneStopStillStopsTheOthersAndKeepsTheLock() {
+        StorageFactory factory = factory("memory", tempDir);
+        WorkerBackend failing = new WorkerBackend(WorkerBackend.Stop.THROWS_ERROR);
+        WorkerBackend other = new WorkerBackend(WorkerBackend.Stop.STOPS);
+        factory.register(tempDir.resolve("failing"), () -> failing, backend -> { });
+        factory.register(tempDir.resolve("other"), () -> other, backend -> { });
+        try {
+            assertDoesNotThrow(factory::releaseDataDirectory);
+
+            assertTrue(other.workersStopped());
+            assertFalse(factory.workersStopped());
+            assertTrue(isLockedByThisJvm());
+        } finally {
+            failing.stopAs(WorkerBackend.Stop.STOPS);
             factory.releaseDataDirectory();
         }
         assertFalse(isLockedByThisJvm());

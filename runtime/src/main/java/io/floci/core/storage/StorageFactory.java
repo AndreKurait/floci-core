@@ -101,8 +101,9 @@ public class StorageFactory {
     private final Map<Path, Store> storesByPath = new HashMap<>();
     private final List<HybridStorage<?, ?>> hybridBackends = new ArrayList<>();
     private final List<WalStorage<?, ?>> walBackends = new ArrayList<>();
-    // Every backend that runs workers of its own, created or registered: stopped when the directory is released.
-    private final List<StorageWorkers> workerBackends = new ArrayList<>();
+    // Every backend that runs workers of its own, created or registered: stopped when the directory is released. By
+    // identity, so a backend that compares equal to another is still tracked on its own.
+    private final Set<StorageWorkers> workerBackends = Collections.newSetFromMap(new IdentityHashMap<>());
     private final List<Runnable> otherShutdowns = new ArrayList<>();
     // create() loads each backend exactly once and loadAll() only picks up backends that were never loaded, so
     // neither path replays a store that is already live or opens a second WAL writer on top of the first.
@@ -537,7 +538,7 @@ public class StorageFactory {
         storesByPath.clear();
         hybridBackends.clear();
         walBackends.clear();
-        workerBackends.removeIf(StorageWorkers::workersStopped);
+        workerBackends.removeIf(this::reportsStopped);
         otherShutdowns.clear();
         loadedBackends.clear();
         throwFirst(failures);
@@ -558,7 +559,8 @@ public class StorageFactory {
         for (StorageWorkers workers : workerBackends) {
             try {
                 stopped &= workers.stopWorkers();
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | Error e) {
+                // Logged, not thrown, so every other store's workers are still stopped.
                 LOG.errorv(e, "A store's workers in {0} failed to stop", dataPath);
                 stopped = false;
             }
@@ -578,7 +580,7 @@ public class StorageFactory {
      * emulator tests of {@link #shutdownAll()} and {@link #releaseDataDirectory()}.
      */
     public synchronized boolean workersStopped() {
-        return workerBackends.stream().allMatch(StorageWorkers::workersStopped);
+        return workerBackends.stream().allMatch(this::reportsStopped);
     }
 
     /**
@@ -738,8 +740,16 @@ public class StorageFactory {
                 failure.addSuppressed(stopFailure);
             }
         }
-        if (!workerBackends.contains(workers)) {
-            workerBackends.add(workers);
+        workerBackends.add(workers);
+    }
+
+    /** Whether {@code workers} reports its workers stopped; a status that throws counts as still running. */
+    private boolean reportsStopped(StorageWorkers workers) {
+        try {
+            return workers.workersStopped();
+        } catch (RuntimeException | Error e) {
+            LOG.errorv(e, "A store's workers in {0} could not report whether they stopped", dataPath);
+            return false;
         }
     }
 

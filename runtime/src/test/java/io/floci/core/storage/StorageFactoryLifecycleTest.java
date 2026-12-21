@@ -731,6 +731,27 @@ class StorageFactoryLifecycleTest {
         }
     }
 
+    /**
+     * A registered backend whose {@code workersStopped()} throws does not cut {@link StorageFactory#shutdownAll()}
+     * short: its shutdown callback runs once, and the backend stays tracked as still running.
+     */
+    @Test
+    void aStatusThatThrowsDoesNotCutShutdownAllShort() {
+        StorageFactory factory = newFactory("memory");
+        WorkerBackend own = new WorkerBackend(WorkerBackend.Stop.STOPS);
+        List<String> shutdowns = new ArrayList<>();
+        factory.register(tempDir.resolve("own"), () -> own, backend -> shutdowns.add("own"));
+        own.statusFails(true);
+
+        assertDoesNotThrow(factory::shutdownAll);
+        assertDoesNotThrow(factory::shutdownAll);
+
+        assertEquals(List.of("own"), shutdowns);
+        assertFalse(factory.workersStopped());
+        own.statusFails(false);
+        assertTrue(factory.workersStopped());
+    }
+
     /** A load that throws an {@link Error}, not only a {@link RuntimeException}, still has the workers stopped. */
     @Test
     void aLoadThatThrowsAnErrorStillHasItsWorkersStopped() {

@@ -23,8 +23,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -42,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WalStorageWriteFailureTest {
 
     private static final TypeReference<Map<String, String>> STRINGS = new TypeReference<>() {};
+    private static final TypeReference<Map<String, PausingValue>> PAUSING = new TypeReference<>() {};
 
     @TempDir
     Path directory;
@@ -370,6 +375,52 @@ class WalStorageWriteFailureTest {
         } finally {
             store.shutdown();
         }
+    }
+
+    /**
+     * A {@code stopWorkers()} attempted while {@code load()} is paused at its first read, before it writes anything,
+     * waits for the whole load: the load's tail cut, legacy rewrite and writer reopen all come before the release.
+     */
+    @Test
+    void aStopDuringLoadWaitsForTheLoadToFinish() throws Exception {
+        Path snapshot = directory.resolve("snapshot.json");
+        Files.writeString(snapshot, "{\"key\":{\"value\":\"v\"}}");
+        WalStorage<String, PausingValue> store = new WalStorage<>(snapshot, directory.resolve("data.wal"), PAUSING,
+                Long.MAX_VALUE, WalDialect.AWS_CBOR);
+        ReentrantReadWriteLock lock = compactionLock(store);
+        PausingValue.paused = new CountDownLatch(1);
+        PausingValue.resume = new CountDownLatch(1);
+        AtomicReference<Throwable> loadFailure = new AtomicReference<>();
+        AtomicBoolean stopped = new AtomicBoolean();
+        Thread loading = new Thread(() -> {
+            try {
+                store.load();
+            } catch (RuntimeException | Error failure) {
+                loadFailure.set(failure);
+            }
+        });
+        Thread stopping = new Thread(() -> stopped.set(store.stopWorkers()));
+        loading.setDaemon(true);
+        stopping.setDaemon(true);
+        try {
+            loading.start();
+            assertTrue(PausingValue.paused.await(30, TimeUnit.SECONDS));
+            stopping.start();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            while (!lock.hasQueuedThread(stopping) && stopping.isAlive() && System.nanoTime() < deadline) {
+                Thread.onSpinWait();
+            }
+
+            assertTrue(lock.hasQueuedThread(stopping), "stopWorkers() did not wait for the load to finish");
+        } finally {
+            PausingValue.resume.countDown();
+        }
+        loading.join(30_000);
+        stopping.join(30_000);
+        assertNull(loadFailure.get());
+        assertTrue(stopped.get());
+        assertEquals("v", store.get("key").orElseThrow().getValue());
+        assertNull(currentWriter(store));
     }
 
     @Test
@@ -931,6 +982,29 @@ class WalStorageWriteFailureTest {
         field.setAccessible(true);
         ((DataOutputStream) field.get(store)).close();
         field.set(store, replacement);
+    }
+
+    private ReentrantReadWriteLock compactionLock(WalStorage<?, ?> store) throws Exception {
+        Field field = WalStorage.class.getDeclaredField("compactionLock");
+        field.setAccessible(true);
+        return (ReentrantReadWriteLock) field.get(store);
+    }
+
+    /** A value whose deserialization pauses until the test resumes it, so a test can hold a load at its first read. */
+    public static class PausingValue {
+        static volatile CountDownLatch paused = new CountDownLatch(0);
+        static volatile CountDownLatch resume = new CountDownLatch(0);
+        private String value;
+
+        public String getValue() {
+            return value;
+        }
+
+        public void setValue(String value) throws InterruptedException {
+            paused.countDown();
+            resume.await(30, TimeUnit.SECONDS);
+            this.value = value;
+        }
     }
 
     public static class BrokenValue {

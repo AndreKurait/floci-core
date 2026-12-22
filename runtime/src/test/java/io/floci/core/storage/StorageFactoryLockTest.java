@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -443,6 +444,62 @@ class StorageFactoryLockTest {
             assertEquals(Set.of("before"), store.keys());
         } finally {
             second.shutdownAll();
+        }
+    }
+
+    /**
+     * A release that succeeds forgets the stores, as {@link StorageFactory#shutdownAll()} does: a later create of the
+     * same file opens it afresh from disk and takes the directory again, and the released store stays fenced.
+     */
+    @Test
+    void aCreateAfterReleaseOpensTheFileAfresh() {
+        StorageFactory factory = factory("wal", tempDir);
+        StorageBackend<String, String> released = factory.create("gcs", "gcs-buckets.json", STRING_MAP);
+        released.put("before", "1");
+        factory.releaseDataDirectory();
+        assertFalse(isLockedByThisJvm());
+        try {
+            StorageBackend<String, String> reopened = factory.create("gcs", "gcs-buckets.json", STRING_MAP);
+
+            assertNotSame(released, reopened);
+            assertTrue(isLockedByThisJvm());
+            assertEquals("1", reopened.get("before").orElseThrow());
+            reopened.put("after", "2");
+            assertThrows(StorageException.class, () -> released.put("stale", "3"));
+        } finally {
+            factory.shutdownAll();
+        }
+        StorageFactory restarted = factory("wal", tempDir);
+        try {
+            assertEquals(Set.of("before", "after"),
+                    restarted.create("gcs", "gcs-buckets.json", STRING_MAP).keys());
+        } finally {
+            restarted.shutdownAll();
+        }
+    }
+
+    /**
+     * A reset after a release no longer counts the released stores as live, so it deletes their files instead of
+     * clearing them in memory only, and a restart starts empty.
+     */
+    @Test
+    void aResetAfterReleaseDeletesTheReleasedStoresFiles() {
+        StorageFactory factory = factory("wal", tempDir);
+        factory.create("gcs", "gcs-buckets.json", STRING_MAP).put("bucket", "a");
+        factory.releaseDataDirectory();
+        try {
+            factory.clearAll(Set.of());
+
+            assertFalse(Files.exists(factory.walFile("gcs-buckets.json")));
+            assertFalse(Files.exists(factory.snapshotFile("gcs-buckets.json")));
+        } finally {
+            factory.shutdownAll();
+        }
+        StorageFactory restarted = factory("wal", tempDir);
+        try {
+            assertTrue(restarted.create("gcs", "gcs-buckets.json", STRING_MAP).isEmpty());
+        } finally {
+            restarted.shutdownAll();
         }
     }
 

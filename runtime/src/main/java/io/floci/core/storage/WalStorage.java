@@ -364,7 +364,9 @@ public class WalStorage<K, V> implements StorageBackend<K, V>, StorageWorkers {
 
     /**
      * Loads the snapshot and replays the log over it. A headerless log is read in this store's
-     * {@link WalDialect}, then folded into the snapshot and replaced by an empty version 1 log.
+     * {@link WalDialect}, then folded into the snapshot and replaced by an empty version 1 log. The whole load holds
+     * the write lock, so a {@link #stopWorkers()} that races it waits until the load has cut the log's tail,
+     * rewritten a headerless log and opened the writer, and none of that happens after it.
      *
      * @throws WalFormatException when the log holds a record its format has no reading for; the log is left as it is
      * @throws UncheckedIOException when the log cannot be read, or (a {@link StorageException}) a headerless log
@@ -372,10 +374,15 @@ public class WalStorage<K, V> implements StorageBackend<K, V>, StorageWorkers {
      */
     @Override
     public void load() {
-        if (released) {
-            throw releasedFailure();
+        compactionLock.writeLock().lock();
+        try {
+            if (released) {
+                throw releasedFailure();
+            }
+            load(true);
+        } finally {
+            compactionLock.writeLock().unlock();
         }
-        load(true);
     }
 
     private void load(boolean writable) {
@@ -1027,23 +1034,20 @@ public class WalStorage<K, V> implements StorageBackend<K, V>, StorageWorkers {
     }
 
     /**
-     * Opens the log after {@link #load()}, {@link #clear()} and a compaction, under the write lock, so none of them
-     * reopens it once {@link #stopWorkers()} has closed it, even a {@code load()} that raced it.
+     * Opens the log after {@link #load()}, {@link #clear()} and a compaction, which all hold the write lock. It refuses
+     * once {@link #stopWorkers()} has closed the log, so none of them reopens it.
      */
     private void openWalWriter() {
-        compactionLock.writeLock().lock();
+        if (released) {
+            throw releasedFailure();
+        }
+        if (walFailure != null) {
+            return;
+        }
         try {
-            if (released) {
-                throw releasedFailure();
-            }
-            if (walFailure != null) {
-                return;
-            }
             walWriter = newWalWriter();
         } catch (IOException e) {
             LOG.errorv(e, "Failed to open WAL writer at {0}", walPath);
-        } finally {
-            compactionLock.writeLock().unlock();
         }
     }
 

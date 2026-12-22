@@ -13,9 +13,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -412,6 +414,36 @@ class StorageFactoryLockTest {
             factory.releaseDataDirectory();
         }
         assertFalse(isLockedByThisJvm());
+    }
+
+    /**
+     * A WAL store closes its log when the directory is released: a later write through it throws, and neither it nor
+     * the factory's later shutdown changes a byte the next owner replays.
+     */
+    @Test
+    void aWalWriteAfterReleaseLeavesTheReleasedLogUntouched() throws IOException {
+        StorageFactory first = factory("wal", tempDir);
+        StorageBackend<String, String> released = first.create("gcs", "gcs-buckets.json", STRING_MAP);
+        released.put("before", "1");
+        Path log = first.walFile("gcs-buckets.json");
+        byte[] logBeforeRelease = Files.readAllBytes(log);
+        first.releaseDataDirectory();
+
+        StorageException e = assertThrows(StorageException.class, () -> released.put("after", "2"));
+        assertEquals("WAL writer is not open", e.getMessage());
+        assertTrue(e.getCause().getMessage().contains("released"), e.getCause().getMessage());
+        first.shutdownAll();
+        assertArrayEquals(logBeforeRelease, Files.readAllBytes(log));
+        assertFalse(Files.exists(first.snapshotFile("gcs-buckets.json")));
+
+        StorageFactory second = factory("wal", tempDir);
+        try {
+            StorageBackend<String, String> store = second.create("gcs", "gcs-buckets.json", STRING_MAP);
+            assertEquals("1", store.get("before").orElseThrow());
+            assertEquals(Set.of("before"), store.keys());
+        } finally {
+            second.shutdownAll();
+        }
     }
 
     private boolean isLockedByThisJvm() {

@@ -1,6 +1,7 @@
 package io.floci.core.storage;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -21,13 +22,19 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -211,6 +218,155 @@ class WalStorageWriteFailureTest {
         try {
             assertDoesNotThrow(() -> store.delete("absent"));
             assertTrue(store.keys().isEmpty());
+        } finally {
+            store.shutdown();
+        }
+    }
+
+    /**
+     * After {@code stopWorkers()}, as when the factory releases the data directory, the files may belong to another
+     * emulator: every write that must reach them throws, and none changes them.
+     */
+    @Test
+    void writesAfterStopWorkersThrowAndLeaveTheFilesAlone() throws IOException {
+        WalStorage<String, String> store = store();
+        store.load();
+        Path log = directory.resolve("data.wal");
+        try {
+            store.put("keep", "old");
+            byte[] logAtStop = Files.readAllBytes(log);
+            assertTrue(store.stopWorkers());
+
+            List<Executable> writes = List.of(() -> store.put("keep", "new"),
+                    () -> store.putAll(Map.of("keep", "new", "added", "value")),
+                    () -> store.apply(StorageBatch.puts(Map.of("added", "value"))),
+                    () -> store.apply(StorageBatch.deletes(Set.of("keep"))), store::checkpoint, store::load);
+            for (Executable write : writes) {
+                assertReleased(assertThrows(StorageException.class, write));
+                assertOldValue(store);
+            }
+            assertReleased(assertThrows(StorageException.class, () -> store.deleteDurably("keep")));
+            assertTrue(store.get("keep").isEmpty());
+            assertArrayEquals(logAtStop, Files.readAllBytes(log));
+            assertTrue(Files.notExists(directory.resolve("snapshot.json")));
+        } finally {
+            store.shutdown();
+        }
+    }
+
+    /**
+     * Deletes after {@code stopWorkers()} are applied in memory, as delete promises, and nothing is written. The first
+     * is logged at error as removed from memory only, since no later write will save it, and the rest at debug.
+     */
+    @Test
+    void deletesAfterStopWorkersAreAppliedInMemoryLoggedOnceAndNotWritten() throws IOException {
+        WalStorage<String, String> store = store();
+        store.load();
+        Path log = directory.resolve("data.wal");
+        Logger logger = Logger.getLogger(WalStorage.class.getName());
+        Level level = logger.getLevel();
+        List<LogRecord> records = new CopyOnWriteArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord logRecord) {
+                records.add(logRecord);
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        try {
+            store.put("revoked", "credential");
+            store.put("expired", "credential");
+            byte[] logAtStop = Files.readAllBytes(log);
+            assertTrue(store.stopWorkers());
+
+            logger.setLevel(Level.FINE);
+            logger.addHandler(handler);
+            assertDoesNotThrow(() -> store.delete("revoked"));
+            assertDoesNotThrow(() -> store.delete("expired"));
+
+            assertTrue(store.isEmpty());
+            List<LogRecord> removals = records.stream()
+                    .filter(logRecord -> logRecord.getMessage().contains("from memory only"))
+                    .toList();
+            String messages = records.stream().map(LogRecord::getMessage).toList().toString();
+            assertEquals(2, removals.size(), messages);
+            assertTrue(removals.get(0).getLevel().intValue() >= Level.SEVERE.intValue(), messages);
+            assertTrue(removals.get(0).getThrown() instanceof StorageException failure
+                    && failure.getCause().getMessage().contains("released"), messages);
+            assertTrue(removals.get(1).getLevel().intValue() < Level.INFO.intValue(), messages);
+            assertArrayEquals(logAtStop, Files.readAllBytes(log));
+        } finally {
+            logger.removeHandler(handler);
+            logger.setLevel(level);
+            store.shutdown();
+        }
+    }
+
+    /**
+     * After {@code stopWorkers()} the log's writer is closed once, and neither a flush (the compaction the
+     * background worker runs), a clear nor the shutdown writes the snapshot, reopens the log or closes it again.
+     */
+    @Test
+    void aCompactionAfterStopWorkersWritesNothing() throws Exception {
+        WalStorage<String, String> store = store();
+        store.load();
+        Path log = directory.resolve("data.wal");
+        store.put("keep", "old");
+        byte[] logAtStop = Files.readAllBytes(log);
+        AtomicInteger closes = new AtomicInteger();
+        replaceWriter(store, new DataOutputStream(OutputStream.nullOutputStream()) {
+            @Override
+            public void close() {
+                closes.incrementAndGet();
+            }
+        });
+
+        assertTrue(store.stopWorkers());
+        assertTrue(store.workersStopped());
+        assertEquals(1, closes.get());
+        store.flush();
+        store.clear();
+        store.shutdown();
+        assertTrue(store.stopWorkers());
+
+        assertTrue(store.isEmpty());
+        assertEquals(1, closes.get());
+        assertArrayEquals(logAtStop, Files.readAllBytes(log));
+        assertTrue(Files.notExists(directory.resolve("snapshot.json")));
+        assertEquals(Map.of("keep", "old"), WalStorage.readContents(directory.resolve("snapshot.json"), log, STRINGS,
+                WalDialect.AWS_CBOR));
+    }
+
+    /**
+     * The workers stop while a compaction has already passed its checks and emptied the log: the reopen at its end is
+     * refused, so the log is not created again for a store whose files another emulator may own.
+     */
+    @Test
+    void aReopenAfterStopWorkersIsRefused() throws Exception {
+        Path log = directory.resolve("data.wal");
+        WalStorage<String, String> store = new WalStorage<>(directory.resolve("snapshot.json"), log, STRINGS,
+                Long.MAX_VALUE, WalDialect.AWS_CBOR) {
+            @Override
+            void deleteLog() throws IOException {
+                super.deleteLog();
+                assertTrue(stopWorkers());
+            }
+        };
+        store.load();
+        try {
+            store.put("keep", "old");
+
+            assertReleased(assertThrows(StorageException.class, store::checkpoint));
+
+            assertNull(currentWriter(store));
+            assertTrue(Files.notExists(log));
         } finally {
             store.shutdown();
         }
@@ -757,6 +913,11 @@ class WalStorageWriteFailureTest {
     private void assertOldValue(WalStorage<String, String> store) {
         assertEquals("old", store.get("keep").orElseThrow());
         assertTrue(store.get("added").isEmpty());
+    }
+
+    private static void assertReleased(StorageException failure) {
+        assertEquals("WAL writer is not open", failure.getMessage());
+        assertTrue(failure.getCause().getMessage().contains("released"), failure.getCause().getMessage());
     }
 
     private DataOutputStream currentWriter(WalStorage<?, ?> store) throws Exception {

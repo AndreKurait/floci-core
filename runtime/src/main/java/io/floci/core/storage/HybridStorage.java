@@ -24,7 +24,7 @@ import java.util.stream.Collectors;
  * Hybrid storage: in-memory reads with async flush to disk.
  * Writes go to memory immediately, then flushed to disk periodically.
  */
-public class HybridStorage<K, V> implements StorageBackend<K, V> {
+public class HybridStorage<K, V> implements StorageBackend<K, V>, StorageWorkers {
 
     private static final Logger LOG = Logger.getLogger(HybridStorage.class);
 
@@ -146,20 +146,23 @@ public class HybridStorage<K, V> implements StorageBackend<K, V> {
     }
 
     public void shutdown() {
-        stopScheduler();
+        stopWorkers();
         flush();
     }
 
     /**
-     * Stops the background flusher without a final flush.
+     * Stops the background flusher without a final flush. It is for the factory's lifecycle: do not write through the
+     * store afterwards.
      *
      * @return whether the flusher has exited, so no flush can still be running
      */
-    boolean stopScheduler() {
+    @Override
+    public boolean stopWorkers() {
         return StorageFiles.stop(scheduler);
     }
 
-    boolean isSchedulerTerminated() {
+    @Override
+    public boolean workersStopped() {
         return scheduler.isTerminated();
     }
 

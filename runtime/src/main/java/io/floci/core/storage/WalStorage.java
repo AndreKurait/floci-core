@@ -82,7 +82,7 @@ import static io.floci.core.storage.WalFormat.VERSION_1;
  * length, a header of another version) fails {@link #load()} with a {@link WalFormatException} and leaves the log
  * as it is, so nothing in it is lost.
  */
-public class WalStorage<K, V> implements StorageBackend<K, V> {
+public class WalStorage<K, V> implements StorageBackend<K, V>, StorageWorkers {
 
     private static final Logger LOG = Logger.getLogger(WalStorage.class);
 
@@ -434,7 +434,7 @@ public class WalStorage<K, V> implements StorageBackend<K, V> {
     }
 
     public void shutdown() {
-        stopScheduler();
+        stopWorkers();
         compactionLock.writeLock().lock();
         try {
             compact();
@@ -445,15 +445,18 @@ public class WalStorage<K, V> implements StorageBackend<K, V> {
     }
 
     /**
-     * Stops the background compaction without a final compaction.
+     * Stops the background compaction without a final compaction. It is for the factory's lifecycle: do not write
+     * through the store afterwards.
      *
      * @return whether the compaction thread has exited, so no compaction can still be running
      */
-    boolean stopScheduler() {
+    @Override
+    public boolean stopWorkers() {
         return StorageFiles.stop(scheduler);
     }
 
-    boolean isSchedulerTerminated() {
+    @Override
+    public boolean workersStopped() {
         return scheduler.isTerminated();
     }
 

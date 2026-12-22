@@ -696,6 +696,103 @@ class StorageFactoryLifecycleTest {
         assertEquals(List.of("own"), shutdowns);
     }
 
+    /** A registered backend's workers stop after its own shutdown, which runs after the final flush. */
+    @Test
+    void aRegisteredBackendsWorkersStopAfterItsShutdown() {
+        StorageFactory factory = newFactory("memory");
+        WorkerBackend own = new WorkerBackend(WorkerBackend.Stop.STOPS);
+        factory.register(tempDir.resolve("own"), () -> own, backend -> backend.calls.add("shutdown"));
+
+        factory.shutdownAll();
+
+        assertEquals(List.of("load", "flush", "shutdown", "stopWorkers"), own.calls);
+        assertTrue(own.workersStopped());
+    }
+
+    /** A registered backend whose load fails has its workers stopped, and the path stays free for a new one. */
+    @Test
+    void aRegisteredBackendWhoseLoadFailsHasItsWorkersStopped() {
+        StorageFactory factory = newFactory("memory");
+        try {
+            IllegalStateException failure = new IllegalStateException("synthetic load failure");
+            WorkerBackend broken = new WorkerBackend(WorkerBackend.Stop.STOPS, failure);
+            Path path = tempDir.resolve("own");
+
+            assertSame(failure, assertThrows(IllegalStateException.class,
+                    () -> factory.register(path, () -> broken, backend -> { })));
+
+            assertEquals(List.of("load", "stopWorkers"), broken.calls);
+            assertTrue(broken.workersStopped());
+            assertTrue(factory.workersStopped());
+            WorkerBackend replacement = new WorkerBackend(WorkerBackend.Stop.STOPS);
+            assertSame(replacement, factory.register(path, () -> replacement, backend -> { }));
+        } finally {
+            factory.shutdownAll();
+        }
+    }
+
+    /**
+     * A registered backend whose {@code workersStopped()} throws does not cut {@link StorageFactory#shutdownAll()}
+     * short: its shutdown callback runs once, and the backend stays tracked as still running.
+     */
+    @Test
+    void aStatusThatThrowsDoesNotCutShutdownAllShort() {
+        StorageFactory factory = newFactory("memory");
+        WorkerBackend own = new WorkerBackend(WorkerBackend.Stop.STOPS);
+        List<String> shutdowns = new ArrayList<>();
+        factory.register(tempDir.resolve("own"), () -> own, backend -> shutdowns.add("own"));
+        own.statusFails(true);
+
+        assertDoesNotThrow(factory::shutdownAll);
+        assertDoesNotThrow(factory::shutdownAll);
+
+        assertEquals(List.of("own"), shutdowns);
+        assertFalse(factory.workersStopped());
+        own.statusFails(false);
+        assertTrue(factory.workersStopped());
+    }
+
+    /** A load that throws an {@link Error}, not only a {@link RuntimeException}, still has the workers stopped. */
+    @Test
+    void aLoadThatThrowsAnErrorStillHasItsWorkersStopped() {
+        StorageFactory factory = newFactory("memory");
+        try {
+            LinkageError failure = new LinkageError("synthetic load error");
+            WorkerBackend broken = new WorkerBackend(WorkerBackend.Stop.STOPS, failure);
+
+            assertSame(failure, assertThrows(LinkageError.class,
+                    () -> factory.register(tempDir.resolve("own"), () -> broken, backend -> { })));
+
+            assertEquals(List.of("load", "stopWorkers"), broken.calls);
+            assertTrue(broken.workersStopped());
+        } finally {
+            factory.shutdownAll();
+        }
+    }
+
+    /** A failure to stop the workers of a backend whose load failed is attached to the load failure. */
+    @Test
+    void aStopFailureAfterAFailedLoadIsSuppressedOnTheLoadFailure() {
+        StorageFactory factory = newFactory("memory");
+        try {
+            IllegalStateException failure = new IllegalStateException("synthetic load failure");
+            WorkerBackend broken = new WorkerBackend(WorkerBackend.Stop.THROWS, failure);
+            try {
+                IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                        () -> factory.register(tempDir.resolve("own"), () -> broken, backend -> { }));
+
+                assertSame(failure, thrown);
+                assertEquals(1, thrown.getSuppressed().length);
+                assertEquals("synthetic stop failure", thrown.getSuppressed()[0].getMessage());
+            } finally {
+                broken.stopAs(WorkerBackend.Stop.STOPS);
+                broken.stopWorkers();
+            }
+        } finally {
+            factory.shutdownAll();
+        }
+    }
+
     private long walSize() throws IOException {
         Path wal = tempDir.resolve("svc.wal");
         return Files.exists(wal) ? Files.size(wal) : 0L;
